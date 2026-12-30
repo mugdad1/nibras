@@ -1,22 +1,40 @@
-// Loads a content pack from packs/<id>/ and normalises it for the views.
-// A pack is completely separate from the app shell; the shell ships only a
-// small demo pack so the repository stays generic.
+// Loads content packs from packs/<id>/ and normalises them for the views.
+// A pack is completely separate from the app shell; the shell ships only two
+// small demo packs so the repository stays generic. `packs/catalog.json`
+// lists the subjects offered by the subject switcher.
 
 import { renderMarkdown } from './markdown.js'
 
 export const DEFAULT_PACK = 'demo'
 
-function paramsPackId() {
+function baseHref() {
+  return typeof location !== 'undefined' ? location.href : 'http://localhost/'
+}
+
+export function paramsPackId() {
   try {
-    return new URLSearchParams(location.search).get('pack') || DEFAULT_PACK
+    const value = new URLSearchParams(location.search).get('pack')
+    return value && value.trim() ? value.trim() : ''
   } catch {
-    return DEFAULT_PACK
+    return ''
   }
+}
+
+function codedError(code, message, extra = {}) {
+  const error = new Error(message)
+  error.code = code
+  Object.assign(error, extra)
+  return error
 }
 
 async function fetchText(url) {
   const res = await fetch(url, { cache: 'no-store' })
-  if (!res.ok) throw new Error(`تعذّر تحميل ${url} (HTTP ${res.status})`)
+  if (!res.ok) {
+    throw codedError(res.status === 404 ? 'not-found' : 'fetch-failed', `تعذّر تحميل ${url} (HTTP ${res.status})`, {
+      url: String(url),
+      status: res.status,
+    })
+  }
   return res.text()
 }
 
@@ -25,45 +43,111 @@ async function fetchJson(url) {
   try {
     return JSON.parse(text)
   } catch {
-    throw new Error(`ملف JSON غير صالح: ${url}`)
+    throw codedError('bad-json', `ملف JSON غير صالح: ${url}`, { url: String(url) })
   }
 }
 
 function assertPackShape(pack, questions, id) {
-  if (!pack || typeof pack !== 'object') throw new Error('ملف الحزمة غير صالح.')
-  if (!Array.isArray(pack.topics) || !Array.isArray(pack.groups)) throw new Error('الحزمة تحتاج topics و groups.')
-  if (!Array.isArray(questions)) throw new Error('ملف الأسئلة يجب أن يكون مصفوفة.')
+  const invalid = (message) => {
+    throw codedError('invalid-pack', message, { pack: id })
+  }
+  if (!pack || typeof pack !== 'object') invalid('ملف الحزمة غير صالح.')
+  if (!Array.isArray(pack.topics) || !Array.isArray(pack.groups)) invalid('الحزمة تحتاج topics و groups.')
+  if (!Array.isArray(questions)) invalid('ملف الأسئلة يجب أن يكون مصفوفة.')
   const topicIds = new Set()
   const pgs = new Set()
   for (const topic of pack.topics) {
-    if (!topic.id || topicIds.has(topic.id)) throw new Error(`معرّف موضوع مكرر أو مفقود: ${topic.id}`)
+    if (!topic.id || topicIds.has(topic.id)) invalid(`معرّف موضوع مكرر أو مفقود: ${topic.id}`)
     topicIds.add(topic.id)
-    if (!Array.isArray(topic.pages) || !topic.pages.length) throw new Error(`الموضوع ${topic.id} بلا صفحات.`)
+    if (!Array.isArray(topic.pages) || !topic.pages.length) invalid(`الموضوع ${topic.id} بلا صفحات.`)
     for (const page of topic.pages) {
-      if (!Number.isInteger(page.pg) || pgs.has(page.pg)) throw new Error(`رقم صفحة مكرر أو غير صالح: ${page.pg}`)
+      if (!Number.isInteger(page.pg) || pgs.has(page.pg)) invalid(`رقم صفحة مكرر أو غير صالح: ${page.pg}`)
       pgs.add(page.pg)
-      if (!page.md) throw new Error(`الصفحة ${page.pg} بلا ملف markdown.`)
+      if (!page.md) invalid(`الصفحة ${page.pg} بلا ملف markdown.`)
     }
   }
   for (const q of questions) {
-    if (!q.id || !topicIds.has(q.topic)) throw new Error(`سؤال بمعرّف/موضوع غير صالح: ${q.id}`)
-    if (!pgs.has(q.pg)) throw new Error(`السؤال ${q.id} يشير إلى صفحة غير موجودة: ${q.pg}`)
-    if (!['M', 'S', 'C'].includes(q.k)) throw new Error(`نوع سؤال غير معروف: ${q.k}`)
+    if (!q.id || !topicIds.has(q.topic)) invalid(`سؤال بمعرّف/موضوع غير صالح: ${q.id}`)
+    if (!pgs.has(q.pg)) invalid(`السؤال ${q.id} يشير إلى صفحة غير موجودة: ${q.pg}`)
+    if (!['M', 'S', 'C'].includes(q.k)) invalid(`نوع سؤال غير معروف: ${q.k}`)
     if (q.k === 'C') {
-      if (!Array.isArray(q.keys) || !q.keys.length) throw new Error(`السؤال ${q.id} يحتاج keys.`)
+      if (!Array.isArray(q.keys) || !q.keys.length) invalid(`السؤال ${q.id} يحتاج keys.`)
     } else if (!Array.isArray(q.opts) || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.opts.length) {
-      throw new Error(`السؤال ${q.id} يحتاج خيارات وجوابًا صحيحًا.`)
+      invalid(`السؤال ${q.id} يحتاج خيارات وجوابًا صحيحًا.`)
     }
   }
 }
 
-export async function loadPack(id = paramsPackId()) {
-  const root = new URL(`packs/${encodeURIComponent(id)}/`, location.href)
+function fallbackTitle(id) {
+  return { ar: id, en: id }
+}
+
+function packInfo(id, manifest) {
+  return {
+    id,
+    title: manifest.title || fallbackTitle(id),
+    description: manifest.description || {},
+    dir: manifest.dir === 'ltr' ? 'ltr' : 'rtl',
+    stats: { topics: Array.isArray(manifest.topics) ? manifest.topics.length : 0 },
+  }
+}
+
+async function fetchPackInfo(root, id) {
+  const manifest = await fetchJson(new URL(`${encodeURIComponent(id)}/pack.json`, root))
+  return packInfo(id, manifest)
+}
+
+export function catalogInfoFromPack(pack) {
+  return {
+    id: pack.id,
+    title: pack.title || fallbackTitle(pack.id),
+    description: pack.description || {},
+    dir: pack.dir,
+    stats: { ...pack.stats },
+  }
+}
+
+export async function loadCatalog() {
+  const root = new URL('packs/', baseHref())
+  let ids = [DEFAULT_PACK]
+  let defaultId = DEFAULT_PACK
+  try {
+    const catalog = await fetchJson(new URL('catalog.json', root))
+    const listed = Array.isArray(catalog?.packs) ? catalog.packs : []
+    const unique = [...new Set(listed
+      .map((entry) => (typeof entry === 'string' ? entry : entry?.id))
+      .filter((id) => typeof id === 'string' && id.trim())
+      .map((id) => id.trim()))]
+    if (unique.length) ids = unique
+    if (typeof catalog?.default === 'string' && ids.includes(catalog.default)) defaultId = catalog.default
+    else defaultId = ids[0]
+  } catch {
+    // No catalog: keep the standalone default pack working.
+  }
+
+  const settled = await Promise.all(ids.map(async (id) => {
+    try {
+      return await fetchPackInfo(root, id)
+    } catch {
+      return null
+    }
+  }))
+  const packs = settled.filter(Boolean)
+  if (!packs.length) {
+    return { default: defaultId, packs: [packInfo(DEFAULT_PACK, { title: fallbackTitle(DEFAULT_PACK) })] }
+  }
+  if (!packs.some((entry) => entry.id === defaultId)) defaultId = packs[0].id
+  return { default: defaultId, packs }
+}
+
+export async function loadPack(id = paramsPackId() || DEFAULT_PACK) {
+  const packId = typeof id === 'string' && id.trim() ? id.trim() : DEFAULT_PACK
+  const root = new URL(`packs/${encodeURIComponent(packId)}/`, baseHref())
   const [pack, questions] = await Promise.all([
     fetchJson(new URL('pack.json', root)),
     fetchJson(new URL('questions.json', root)),
   ])
-  assertPackShape(pack, questions, id)
+  assertPackShape(pack, questions, packId)
 
   const pageTexts = new Map()
   const pageLoads = []
@@ -98,7 +182,7 @@ export async function loadPack(id = paramsPackId()) {
 
   return {
     ...pack,
-    id: pack.id || id,
+    id: pack.id || packId,
     dir: pack.dir === 'ltr' ? 'ltr' : 'rtl',
     root,
     questions,

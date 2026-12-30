@@ -1,7 +1,13 @@
 // Nibras shell: hash router, event delegation, and the glue between the
 // content pack, the pure session logic, and the persistent store.
 
-import { loadPack, DEFAULT_PACK, topicCount } from './content.js'
+import {
+  loadPack,
+  loadCatalog,
+  paramsPackId,
+  catalogInfoFromPack,
+  DEFAULT_PACK,
+} from './content.js'
 import { store } from './store.js'
 import { applyTheme, toggleTheme } from './theme.js'
 import {
@@ -14,15 +20,14 @@ import {
   trainView,
   finalView,
   settingsView,
-  activeRun,
 } from './views.js'
 import { quizView } from './quiz-view.js'
+import { t, applyLanguage, localized, runTitle } from './i18n.js'
 import {
   createRun,
   topicRunIds,
   finalIds,
   customIds,
-  customPool,
   wrongIds,
   recordRunResults,
   answeredCount,
@@ -40,13 +45,16 @@ const ui = {
 }
 
 let pack = null
+let catalog = { default: DEFAULT_PACK, packs: [] }
 let currentKey = 'home'
 let lastQuizKey = ''
 let confirmAction = null
 let seenObserver = null
 let toastTimer = null
+let switchingPack = false
 
 const $ = (selector, root = document) => root.querySelector(selector)
+const langOf = () => store.state.settings.language
 
 function toast(message) {
   const el = $('#toast')
@@ -69,61 +77,75 @@ function parseRoute() {
   return { route: route || 'home', param }
 }
 
+function resetUiState() {
+  ui.find = ''
+  ui.topicFilter = 'all'
+  ui.custom = { group: 'all', format: 'all', size: 0 }
+  ui.reviewFilter = 'all'
+  ui.origin = ''
+  lastQuizKey = ''
+}
+
 // ─── Run construction ────────────────────────────────────────────────────────
 
 function startRun(key, { silent = false } = {}) {
   if (!pack) return
+  const lang = langOf()
+  const state = store.pack
   let run
   if (key === 'exam') {
     const ids = finalIds(pack)
-    if (!ids.length) return toast('لا توجد أسئلة كافية للاختبار الشامل.')
-    run = createRun({ title: 'الاختبار الشامل', mode: 'exam', ids, questions: pack.questions })
+    if (!ids.length) return toast(t(lang, 'app.toastNoExamQuestions'))
+    run = createRun({ title: t(lang, 'run.exam'), mode: 'exam', ids, questions: pack.questions })
     run.scope = 'exam'
   } else if (pack.topicsById.has(key)) {
+    const topic = pack.topicsById.get(key)
     run = createRun({
-      title: pack.topicsById.get(key).ar,
+      title: localized(topic, lang) || key,
       mode: 'practice',
       ids: topicRunIds(key, pack.questions),
       questions: pack.questions,
     })
     run.scope = 'topic'
+    run.topicId = key
   } else if (key === 'custom') {
-    const pool = customPool(pack, ui.custom)
     const ids = customIds(pack, ui.custom)
-    if (!ids.length) return toast('لا توجد أسئلة مطابقة لهذا الاختيار.')
-    run = createRun({ title: 'تدريب مخصص', mode: 'practice', ids, questions: pack.questions })
+    if (!ids.length) return toast(t(lang, 'app.toastNoCustom'))
+    run = createRun({ title: t(lang, 'run.custom'), mode: 'practice', ids, questions: pack.questions })
     run.scope = 'custom'
   } else {
     return
   }
   run.started = Date.now()
-  store.state.runs[key] = run
-  store.state.last = key
+  state.runs[key] = run
+  state.last = key
   store.save()
   if (!silent) navigate(`#/quiz/${key}`)
 }
 
 function startWrongRun(fromKey) {
-  const source = store.state.runs[fromKey]
+  const state = store.pack
+  const source = state.runs[fromKey]
   if (!source) return
   const ids = wrongIds(source, pack.questionsById)
-  if (!ids.length) return toast('لا توجد أخطاء لمراجعتها.')
+  if (!ids.length) return toast(t(langOf(), 'app.toastNoWrong'))
   const run = createRun({
-    title: 'مراجعة الأخطاء',
+    title: t(langOf(), 'run.wrong'),
     mode: 'practice',
     ids: shuffle(ids),
     questions: pack.questions,
   })
   run.scope = 'wrong'
   run.started = Date.now()
-  store.state.runs.wrong = run
-  store.state.last = 'wrong'
+  state.runs.wrong = run
+  state.last = 'wrong'
   store.save()
   navigate('#/quiz/wrong')
 }
 
 function finishRun(key) {
-  const run = store.state.runs[key]
+  const state = store.pack
+  const run = state.runs[key]
   if (!run || run.finished) return
   run.finished = true
   recordRunResults(run, pack.questionsById, (qid, ok, answered) => {
@@ -133,7 +155,7 @@ function finishRun(key) {
     const score = nearScore(run)
     store.setBest(key, score)
   }
-  store.state.last = key
+  state.last = key
   store.save()
   render()
 }
@@ -150,7 +172,7 @@ function nearScore(run) {
 
 // ─── Confirmation dialog ─────────────────────────────────────────────────────
 
-function confirm({ title, text, okLabel = 'تأكيد', danger = false }, onOk) {
+function confirm({ title, text, okLabel = t(langOf(), 'common.confirm'), danger = false }, onOk) {
   const dialog = $('#confirm')
   if (!dialog) return onOk()
   $('#confirmTitle').textContent = title
@@ -158,6 +180,8 @@ function confirm({ title, text, okLabel = 'تأكيد', danger = false }, onOk) 
   const ok = $('#confirmOk')
   ok.textContent = okLabel
   ok.className = `btn ${danger ? 'warn' : 'bright'}`
+  const cancel = $('[data-a="dialog-cancel"]', dialog)
+  if (cancel) cancel.textContent = t(langOf(), 'common.cancel')
   confirmAction = onOk
   if (typeof dialog.showModal === 'function') dialog.showModal()
   else if (window.confirm(text)) onOk()
@@ -182,23 +206,74 @@ function observeReaderEnd(pg) {
     if (!entries.some((entry) => entry.isIntersecting)) return
     seenObserver.disconnect()
     seenObserver = null
-    const changed = store.markSeen(pg)
+    store.markSeen(pg)
     if (isLast) {
       const host = $('#chapterEnd')
       if (host) host.innerHTML = readerEndControl(pack, store, pg)
-    }
-    if (changed && !isLast) {
-      // Refresh the end control when a page's state changes elsewhere.
     }
   }, { rootMargin: '0px 0px -8% 0px', threshold: 0.2 })
   seenObserver.observe(sentinel)
 }
 
+// ─── Subject switching ───────────────────────────────────────────────────────
+
+function ensureCatalogEntry(loaded) {
+  const info = catalogInfoFromPack(loaded)
+  const index = catalog.packs.findIndex((entry) => entry.id === info.id)
+  if (index >= 0) catalog.packs[index] = info
+  else catalog.packs.push(info)
+  if (!catalog.default) catalog.default = info.id
+}
+
+function syncUrlPack(id) {
+  try {
+    const url = new URL(location.href)
+    if (url.searchParams.get('pack') !== id) {
+      url.searchParams.set('pack', id)
+      history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    }
+  } catch {
+    // History updates are best-effort; the in-memory subject still switched.
+  }
+}
+
+async function switchPack(id) {
+  if (!id || switchingPack) return
+  if (pack && id === pack.id) return
+  switchingPack = true
+  const select = $('#packSelect')
+  if (select) select.disabled = true
+  try {
+    const nextPack = await loadPack(id)
+    pack = nextPack
+    store.setActivePack(pack.id)
+    ensureCatalogEntry(pack)
+    resetUiState()
+    syncUrlPack(pack.id)
+    navigate('#/home')
+  } catch {
+    toast(t(langOf(), 'app.toastPackFailed'))
+    render()
+  } finally {
+    switchingPack = false
+    const current = $('#packSelect')
+    if (current) current.disabled = false
+  }
+}
+
 // ─── Rendering ───────────────────────────────────────────────────────────────
 
 function currentHeader(active) {
-  const pending = Object.keys(store.state.runs).filter((key) => !store.state.runs[key].finished).length
-  return headerView({ active, theme: store.state.settings.theme, pendingCount: pending })
+  const state = store.pack
+  const pending = Object.keys(state.runs).filter((key) => !state.runs[key].finished).length
+  return headerView({
+    active,
+    theme: store.state.settings.theme,
+    pendingCount: pending,
+    lang: langOf(),
+    packId: pack?.id || '',
+    catalog,
+  })
 }
 
 function render() {
@@ -207,6 +282,7 @@ function render() {
     seenObserver.disconnect()
     seenObserver = null
   }
+  const lang = langOf()
   const { route, param } = parseRoute()
   const main = $('#main')
 
@@ -215,7 +291,7 @@ function render() {
 
   const activeMap = { home: 'home', train: 'train', final: 'final', settings: 'settings' }
   $('#topbar').innerHTML = currentHeader(activeMap[route] || '')
-  $('#sitefoot').innerHTML = footerView(store.persistent)
+  $('#sitefoot').innerHTML = footerView(store.persistent, lang)
 
   let html = ''
   let mapActive = activeMap[route] || ''
@@ -226,7 +302,7 @@ function render() {
     const pg = Number(param)
     const page = pack.pagesByPg.get(pg)
     if (!page) {
-      html = `<div class="narrow stack"><div class="panel blank">هذه الصفحة غير موجودة في الحزمة.</div><button type="button" class="btn primary" data-a="go:home">العودة للرئيسية</button></div>`
+      html = `<div class="narrow stack"><div class="panel blank">${t(lang, 'app.notFoundReader')}</div><button type="button" class="btn primary" data-a="go:home">${t(lang, 'common.home')}</button></div>`
     } else {
       store.setLastPg(pg)
       html = readerView(pack, store, pg, ui.origin)
@@ -237,7 +313,7 @@ function render() {
       lastQuizKey = param
     }
     html = quizView(pack, store, param, ui)
-    const run = store.state.runs[param]
+    const run = store.pack.runs[param]
     mapActive = run?.scope === 'topic' ? 'home' : run?.scope === 'exam' ? 'final' : 'train'
     $('#topbar').innerHTML = currentHeader(mapActive)
   } else if (route === 'train') {
@@ -245,9 +321,9 @@ function render() {
   } else if (route === 'final') {
     html = finalView(pack, store)
   } else if (route === 'settings') {
-    html = settingsView(pack, store)
+    html = settingsView(pack, store, catalog)
   } else {
-    html = `<div class="narrow stack"><div class="panel blank">الصفحة غير موجودة.</div><button type="button" class="btn primary" data-a="go:home">الرئيسية</button></div>`
+    html = `<div class="narrow stack"><div class="panel blank">${t(lang, 'app.notFoundPage')}</div><button type="button" class="btn primary" data-a="go:home">${t(lang, 'common.home')}</button></div>`
   }
 
   main.innerHTML = html
@@ -268,21 +344,22 @@ function render() {
 }
 
 function pageTitle(route, param) {
+  const lang = langOf()
   if (route === 'read') {
     const page = pack.pagesByPg.get(Number(param))
-    if (page) return `${page.ar} — نبراس`
+    if (page) return t(lang, 'app.pageTitle', { title: localized(page, lang) || String(page.pg) })
   }
   if (route === 'quiz') {
-    const run = store.state.runs[param]
-    if (run) return `${run.title} — نبراس`
+    const run = store.pack.runs[param]
+    if (run) return t(lang, 'app.pageTitle', { title: runTitle(pack, run, lang) })
   }
-  return 'نبراس — مذاكرة أذكى، خطوة بخطوة'
+  return t(lang, 'app.defaultTitle')
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 function readCurrentQuestion(key) {
-  const run = store.state.runs[key]
+  const run = store.pack.runs[key]
   if (!run) return null
   const qid = run.ids[run.pos]
   return { run, qid, question: pack.questionsById.get(qid) }
@@ -305,7 +382,20 @@ function setAnswerFromGap(input) {
   }
 }
 
+function changeLanguage(next) {
+  const applied = store.setLanguage(next)
+  applyLanguage(applied)
+  syncChromeLanguage(applied)
+  render()
+}
+
 function handleAction(action) {
+  const lang = langOf()
+  if (action === 'reload') {
+    location.reload()
+    return
+  }
+
   if (action === 'home' || action.startsWith('go:')) {
     const target = action === 'home' ? 'home' : action.slice(3)
     if (target.startsWith('read/')) {
@@ -344,17 +434,16 @@ function handleAction(action) {
   }
 
   if (action.startsWith('start:')) {
-    const key = action.slice(6)
-    startRun(key)
+    startRun(action.slice(6))
     return
   }
 
   if (action.startsWith('restart:')) {
     const key = action.slice(8)
     confirm({
-      title: 'إعادة البدء؟',
-      text: 'ستُستبدل المحاولة الحالية بمحاولة جديدة من أول سؤال.',
-      okLabel: 'إعادة البدء',
+      title: t(lang, 'dialog.restart.title'),
+      text: t(lang, 'dialog.restart.text'),
+      okLabel: t(lang, 'dialog.restart.ok'),
     }, () => {
       if (key === 'custom') startRun('custom')
       else if (key === 'wrong') navigate('#/train')
@@ -410,16 +499,18 @@ function handleAction(action) {
 
   if (action.startsWith('finish:')) {
     const key = action.slice(7)
-    const run = store.state.runs[key]
+    const run = store.pack.runs[key]
     if (!run) return
     const answered = answeredCount(run, pack.questionsById)
     if (run.mode === 'exam' || answered < run.ids.length) {
+      const isExam = run.mode === 'exam'
       confirm({
-        title: run.mode === 'exam' ? 'تسليم الاختبار؟' : 'إنهاء المحاولة؟',
-        text: run.mode === 'exam'
-          ? `أجبت عن ${answered} من ${run.ids.length}. بعد التسليم تظهر النتيجة وشرح كل إجابة.`
-          : `أجبت عن ${answered} من ${run.ids.length}. ستظهر النتيجة الآن ويمكنك مراجعة الأخطاء.`,
-        okLabel: run.mode === 'exam' ? 'تسليم' : 'إنهاء',
+        title: t(lang, isExam ? 'dialog.finishExam.title' : 'dialog.finishPractice.title'),
+        text: t(lang, isExam ? 'dialog.finishExam.text' : 'dialog.finishPractice.text', {
+          answered,
+          total: run.ids.length,
+        }),
+        okLabel: t(lang, isExam ? 'dialog.submit' : 'dialog.finish'),
       }, () => {
         finishRun(key)
         navigate(`#/quiz/${key}`)
@@ -456,6 +547,21 @@ function handleAction(action) {
     return
   }
 
+  if (action === 'lang-toggle') {
+    changeLanguage(lang === 'ar' ? 'en' : 'ar')
+    return
+  }
+
+  if (action.startsWith('lang:')) {
+    changeLanguage(action.slice(5))
+    return
+  }
+
+  if (action.startsWith('pack:')) {
+    switchPack(action.slice(5))
+    return
+  }
+
   if (action === 'export') {
     const blob = new Blob([store.exportData()], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -466,7 +572,7 @@ function handleAction(action) {
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
-    toast('تم تصدير ملف التقدّم.')
+    toast(t(lang, 'app.toastExported'))
     return
   }
 
@@ -481,17 +587,16 @@ function handleAction(action) {
 
   if (action === 'reset-progress') {
     confirm({
-      title: 'مسح كل التقدّم؟',
-      text: 'ستُحذف كل المحاولات والنتائج وعلامات القراءة من هذا المتصفح. لا يمكن التراجع.',
-      okLabel: 'مسح التقدّم',
+      title: t(lang, 'dialog.reset.title'),
+      text: t(lang, 'dialog.reset.text'),
+      okLabel: t(lang, 'dialog.reset.ok'),
       danger: true,
     }, () => {
       store.clearProgress()
-      ui.topicFilter = 'all'
-      ui.find = ''
+      resetUiState()
       applyTheme(store.state.settings.theme)
       navigate('#/home')
-      toast('تم مسح التقدّم.')
+      toast(t(langOf(), 'app.toastCleared'))
     })
     return
   }
@@ -538,9 +643,8 @@ document.addEventListener('input', (event) => {
   }
 })
 
-document.addEventListener('keydown', (event) => {
-  if (event.target.id !== 'search') return
-  // Keep focus in the search box while the unit list re-renders beneath it.
+document.addEventListener('change', (event) => {
+  if (event.target?.id === 'packSelect') switchPack(event.target.value)
 })
 
 $('#importFile')?.addEventListener('change', async (event) => {
@@ -550,10 +654,30 @@ $('#importFile')?.addEventListener('change', async (event) => {
     const text = await file.text()
     store.importData(text)
     applyTheme(store.state.settings.theme)
-    toast('تم استيراد التقدّم بنجاح.')
+    applyLanguage(store.state.settings.language)
+    syncChromeLanguage(store.state.settings.language)
+    const storedPack = store.state.settings.pack
+    const target = catalog.packs.some((entry) => entry.id === storedPack) ? storedPack : (catalog.default || DEFAULT_PACK)
+    if (!pack || target !== pack.id) {
+      try {
+        pack = await loadPack(target)
+        ensureCatalogEntry(pack)
+        store.setActivePack(pack.id)
+      } catch {
+        store.setActivePack(pack.id)
+      }
+      resetUiState()
+    }
+    toast(t(langOf(), 'app.toastImported'))
     render()
   } catch (error) {
-    toast(error.message || 'تعذّر استيراد الملف.')
+    const lang = langOf()
+    const message = error?.code === 'bad-json'
+      ? t(lang, 'store.badJson')
+      : error?.code === 'incompatible'
+        ? t(lang, 'store.incompatible')
+        : (error?.message || t(lang, 'app.toastImportFailed'))
+    toast(message)
   }
 })
 
@@ -565,26 +689,84 @@ window.addEventListener('hashchange', render)
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
+function syncChromeLanguage(lang) {
+  const skip = $('#skipLink')
+  if (skip) skip.textContent = t(lang, 'a11y.skip')
+  const loading = $('#appLoading')
+  if (loading) loading.textContent = t(lang, 'app.loading')
+  const noscript = $('#noscriptMsg')
+  if (noscript) noscript.textContent = t(lang, 'app.noscript')
+  const cancel = $('#confirmCancel')
+  if (cancel) cancel.textContent = t(lang, 'common.cancel')
+}
+
+function escapeText(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+}
+
+function packErrorMessage(error, lang) {
+  if (!error) return t(lang, 'app.unknownError')
+  if (error.code === 'not-found') return t(lang, 'app.packNotFound', { url: error.url || '' })
+  if (error.code === 'fetch-failed') return t(lang, 'app.packFetchFailed', { url: error.url || '', status: error.status ?? '?' })
+  if (error.code === 'bad-json') return t(lang, 'app.packBadJson', { url: error.url || '' })
+  if (error.code === 'invalid-pack') return t(lang, 'app.packInvalid')
+  return error.message || t(lang, 'app.unknownError')
+}
+
+function showPackError(error) {
+  const lang = langOf()
+  $('#app').innerHTML = `<div class="panel pad stack"><h1>${t(lang, 'app.packErrorTitle')}</h1>
+    <p>${escapeText(packErrorMessage(error, lang))}</p>
+    <p class="muted">${t(lang, 'app.packErrorBody')}</p>
+    <button type="button" class="btn primary" data-a="reload">${t(lang, 'app.retry')}</button></div>`
+}
+
+async function initialPack() {
+  const requested = paramsPackId()
+  if (requested) {
+    try {
+      return await loadPack(requested)
+    } catch (error) {
+      initialPack.error = error
+      return null
+    }
+  }
+  const candidates = [...new Set([
+    store.state.settings.pack,
+    catalog.default,
+    ...catalog.packs.map((entry) => entry.id),
+    DEFAULT_PACK,
+  ].filter(Boolean))]
+  let lastError = null
+  for (const id of candidates) {
+    try {
+      return await loadPack(id)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  initialPack.error = lastError
+  return null
+}
+
 async function boot() {
   applyTheme(store.state.settings.theme)
-  try {
-    pack = await loadPack()
-  } catch (error) {
-    $('#app').innerHTML = `<div class="panel pad stack"><h1>تعذّر تحميل الحزمة</h1>
-      <p>${escapeText(error.message || 'خطأ غير معروف')}</p>
-      <p class="muted">تأكد أنك تشغّل الموقع عبر خادم محلي (وليس <code dir="ltr">file://</code>) وأن مجلد <code dir="ltr">packs/</code> موجود.</p>
-      <button type="button" class="btn primary" onclick="location.reload()">إعادة المحاولة</button></div>`
+  const language = applyLanguage(store.state.settings.language)
+  syncChromeLanguage(language)
+  catalog = await loadCatalog()
+  const loaded = await initialPack()
+  if (!loaded) {
+    showPackError(initialPack.error)
     return
   }
+  pack = loaded
+  store.setActivePack(pack.id)
+  ensureCatalogEntry(pack)
   if (!location.hash || location.hash === '#/' || location.hash === '#') {
     history.replaceState(null, '', `${location.pathname}${location.search}#/home`)
   }
   render()
   registerServiceWorker()
-}
-
-function escapeText(value) {
-  return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
 }
 
 function registerServiceWorker() {

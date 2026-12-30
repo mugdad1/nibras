@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createStore, emptyState, isValidState, STORAGE_KEY, THEMES } from '../js/store.js'
+import {
+  createStore,
+  emptyState,
+  isValidState,
+  isLegacyState,
+  STORAGE_KEY,
+  THEMES,
+  VERSION,
+} from '../js/store.js'
 
 function memoryStorage(initial = {}) {
   const data = { ...initial }
@@ -12,13 +20,17 @@ function memoryStorage(initial = {}) {
   }
 }
 
-test('fresh store starts empty with version and default theme', () => {
+test('fresh store starts empty with version 2, Arabic and demo pack', () => {
   const storage = memoryStorage()
   const store = createStore({ storage })
-  assert.equal(store.state.version, 1)
+  assert.equal(store.state.version, VERSION)
+  assert.equal(store.state.version, 2)
   assert.equal(store.state.settings.theme, 'gruvbox')
+  assert.equal(store.state.settings.language, 'ar')
+  assert.equal(store.state.settings.pack, 'demo')
   assert.equal(store.persistent, true)
   assert.equal(isValidState(emptyState()), true)
+  assert.deepEqual(store.pack.best, {})
 })
 
 test('progress mutations persist and reload from the same key', () => {
@@ -32,23 +44,83 @@ test('progress mutations persist and reload from the same key', () => {
   a.recordQuestion('q1', true, true)
   a.recordQuestion('q1', false, true)
   assert.equal(a.setTheme('gruvbox-light'), 'gruvbox-light')
+  assert.equal(a.setLanguage('en'), 'en')
   assert.equal(a.setTheme('nonsense'), 'gruvbox')
   a.save()
 
   const b = createStore({ storage })
-  assert.equal(b.state.seen[3], 'end')
-  assert.equal(b.state.lastPg, 3)
-  assert.equal(b.state.best.html, 70)
-  assert.deepEqual(b.state.q.q1, { seen: 2, right: 1, wrong: 1, last: false })
+  assert.equal(b.pack.seen[3], 'end')
+  assert.equal(b.pack.lastPg, 3)
+  assert.equal(b.pack.best.html, 70)
+  assert.deepEqual(b.pack.q.q1, { seen: 2, right: 1, wrong: 1, last: false })
   assert.equal(b.state.settings.theme, 'gruvbox')
+  assert.equal(b.state.settings.language, 'en')
   assert.deepEqual(b.weakQuestionIds([{ id: 'q1' }, { id: 'q2' }]), ['q1'])
 })
 
+test('subjects keep isolated progress while settings stay global', () => {
+  const storage = memoryStorage()
+  const a = createStore({ storage })
+  a.setBest('html', 80)
+  a.recordQuestion('q1', true, true)
+  a.markSeen(1)
+  a.setLastPg(1)
+
+  a.setActivePack('demo-bigo')
+  assert.deepEqual(a.pack.best, {})
+  assert.deepEqual(a.pack.q, {})
+  assert.deepEqual(a.pack.seen, {})
+  assert.equal(a.pack.lastPg, 0)
+  a.setBest('big-o', 60)
+  a.recordQuestion('q1', false, true)
+  a.setTheme('gruvbox-light')
+  a.setLanguage('en')
+
+  assert.equal(a.state.settings.theme, 'gruvbox-light')
+  assert.equal(a.state.settings.language, 'en')
+  assert.equal(a.state.settings.pack, 'demo-bigo')
+
+  const b = createStore({ storage })
+  assert.equal(b.state.settings.pack, 'demo-bigo')
+  assert.equal(b.pack.best['big-o'], 60)
+  assert.equal(b.pack.q.q1.right, 0)
+  b.setActivePack('demo')
+  assert.equal(b.pack.best.html, 80)
+  assert.equal(b.pack.q.q1.right, 1)
+  assert.equal(b.pack.lastPg, 1)
+  assert.equal(b.state.settings.language, 'en', 'language survives a subject switch')
+})
+
 test('corrupt or incompatible stored JSON falls back to empty state', () => {
-  assert.equal(createStore({ storage: memoryStorage({ [STORAGE_KEY]: '{broken' }) }).state.lastPg, 0)
+  assert.equal(createStore({ storage: memoryStorage({ [STORAGE_KEY]: '{broken' }) }).pack.lastPg, 0)
   const future = createStore({ storage: memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 999 }) }) })
-  assert.equal(future.state.version, 1)
-  assert.deepEqual(future.state.runs, {})
+  assert.equal(future.state.version, 2)
+  assert.deepEqual(future.pack.best, {})
+  assert.deepEqual(future.pack.runs, {})
+})
+
+test('version 1 data migrates into the demo subject on read', () => {
+  const legacy = {
+    version: 1,
+    runs: { html: { title: 'قديم', finished: true, ids: [] } },
+    last: 'html',
+    best: { html: 72 },
+    seen: { 1: 'end' },
+    q: { q1: { seen: 1, right: 1, wrong: 0, last: true } },
+    settings: { theme: 'gruvbox-light' },
+    lastPg: 4,
+  }
+  const storage = memoryStorage({ [STORAGE_KEY]: JSON.stringify(legacy) })
+  const store = createStore({ storage })
+  assert.equal(isLegacyState(legacy), true)
+  assert.equal(store.state.version, 2)
+  assert.equal(store.state.settings.theme, 'gruvbox-light')
+  assert.equal(store.state.settings.language, 'ar')
+  assert.equal(store.state.settings.pack, 'demo')
+  assert.equal(store.pack.best.html, 72)
+  assert.equal(store.pack.seen[1], 'end')
+  assert.equal(store.pack.lastPg, 4)
+  assert.equal(store.pack.runs.html.title, 'قديم')
 })
 
 test('blocked storage degrades to in-memory without throwing', () => {
@@ -59,33 +131,75 @@ test('blocked storage degrades to in-memory without throwing', () => {
   const store = createStore({ storage })
   assert.equal(store.persistent, false)
   store.recordQuestion('q9', true, true)
-  assert.equal(store.state.q.q9.right, 1)
+  assert.equal(store.pack.q.q9.right, 1)
   assert.equal(store.persistent, false)
 })
 
-test('export/import round-trips and validates', () => {
+test('export/import round-trips every subject and validates with error codes', () => {
   const a = createStore({ storage: memoryStorage() })
   a.setBest('css', 90)
   a.recordQuestion('q2', true, true)
+  a.setActivePack('demo-bigo')
+  a.setBest('big-o', 55)
   const raw = a.exportData()
+  const parsed = JSON.parse(raw)
+  assert.equal(parsed.version, 2)
+  assert.equal(parsed.settings.pack, 'demo-bigo')
+  assert.equal(parsed.packs.demo.best.css, 90)
+  assert.equal(parsed.packs['demo-bigo'].best['big-o'], 55)
 
   const b = createStore({ storage: memoryStorage() })
   b.importData(raw)
-  assert.equal(b.state.best.css, 90)
-  assert.equal(b.state.q.q2.right, 1)
-  assert.throws(() => b.importData('{nope'), /JSON/)
-  assert.throws(() => b.importData(JSON.stringify({ version: 2 })), /متوافق/)
+  assert.equal(b.state.settings.pack, 'demo-bigo')
+  assert.equal(b.pack.best['big-o'], 55)
+  b.setActivePack('demo')
+  assert.equal(b.pack.best.css, 90)
+  assert.equal(b.pack.q.q2.right, 1)
+  assert.throws(
+    () => b.importData('{nope'),
+    (error) => error.code === 'bad-json' && /JSON/.test(error.message),
+  )
+  assert.throws(
+    () => b.importData(JSON.stringify({ version: 999 })),
+    (error) => error.code === 'incompatible' && /متوافق/.test(error.message),
+  )
 })
 
-test('clearProgress keeps the theme and wipes learning data', () => {
+test('importing a version 1 export migrates it under demo', () => {
+  const store = createStore({ storage: memoryStorage() })
+  store.importData(JSON.stringify({
+    version: 1,
+    runs: {},
+    last: '',
+    best: { css: 64 },
+    seen: {},
+    q: {},
+    settings: { theme: 'gruvbox' },
+    lastPg: 2,
+  }))
+  assert.equal(store.state.version, 2)
+  assert.equal(store.pack.best.css, 64)
+  assert.equal(store.pack.lastPg, 2)
+})
+
+test('clearProgress keeps theme, language and active subject but wipes every subject', () => {
   const store = createStore({ storage: memoryStorage() })
   store.setTheme(THEMES[1])
+  store.setLanguage('en')
   store.setBest('html', 80)
   store.recordQuestion('q1', true, true)
   store.markSeen(1)
+  store.setActivePack('demo-bigo')
+  store.setBest('big-o', 70)
+  store.setActivePack('demo')
   store.clearProgress()
-  assert.deepEqual(store.state.best, {})
-  assert.deepEqual(store.state.q, {})
-  assert.deepEqual(store.state.seen, {})
   assert.equal(store.state.settings.theme, 'gruvbox-light')
+  assert.equal(store.state.settings.language, 'en')
+  assert.equal(store.state.settings.pack, 'demo')
+  assert.deepEqual(store.pack.best, {})
+  assert.deepEqual(store.pack.q, {})
+  assert.deepEqual(store.pack.seen, {})
+  assert.deepEqual(Object.keys(store.state.packs), ['demo'])
+  store.setActivePack('demo-bigo')
+  assert.deepEqual(store.pack.best, {})
 })

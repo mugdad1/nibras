@@ -2,7 +2,7 @@
 // so fixes and content updates arrive immediately, and fall back to the cache
 // (including the cached shell for navigations) when offline.
 
-const CACHE = 'nibras-v2'
+const CACHE = 'nibras-v3'
 
 const SHELL = [
   './index.html',
@@ -10,6 +10,7 @@ const SHELL = [
   './css/style.css',
   './js/app.js',
   './js/content.js',
+  './js/i18n.js',
   './js/markdown.js',
   './js/quiz-view.js',
   './js/search.js',
@@ -23,6 +24,7 @@ const SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/favicon.png',
+  './packs/catalog.json',
   './packs/demo/pack.json',
   './packs/demo/questions.json',
   './packs/demo/pages/html-1.md',
@@ -31,6 +33,10 @@ const SHELL = [
   './packs/demo/pages/css-2.md',
   './packs/demo/pages/js-1.md',
   './packs/demo/pages/js-2.md',
+  './packs/demo-bigo/pack.json',
+  './packs/demo-bigo/questions.json',
+  './packs/demo-bigo/pages/big-o-1.md',
+  './packs/demo-bigo/pages/big-o-2.md',
 ]
 
 self.addEventListener('install', (event) => {

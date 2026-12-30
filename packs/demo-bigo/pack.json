@@ -1,0 +1,29 @@
+{
+  "id": "demo-bigo",
+  "dir": "ltr",
+  "title": {
+    "ar": "حزمة تجريبية — أساسيات التعقيد",
+    "en": "Demo Pack — Big-O Basics"
+  },
+  "description": {
+    "ar": "حزمة إنجليزية صغيرة باتجاه LTR توضّح أن الواجهة متعددة المواد تدعم حزمًا بلغات واتجاهات مختلفة: موضوع واحد، صفحتان، وستة أسئلة.",
+    "en": "A tiny English LTR pack showing that subjects can mix languages and directions: one topic, two pages and six questions."
+  },
+  "groups": [
+    { "id": "complexity", "code": "O", "ar": "التعقيد", "en": "Complexity", "color": "blue" }
+  ],
+  "topics": [
+    {
+      "id": "big-o",
+      "group": "complexity",
+      "num": 1,
+      "ar": "مدخل إلى Big-O",
+      "en": "Big-O Essentials",
+      "src": "Nibras demo notes",
+      "pages": [
+        { "pg": 1, "ar": "ما هو Big-O؟", "en": "What Is Big-O?", "md": "pages/big-o-1.md" },
+        { "pg": 2, "ar": "معدلات النمو الشائعة", "en": "Common Growth Rates", "md": "pages/big-o-2.md" }
+      ]
+    }
+  ]
+}

@@ -34,6 +34,8 @@ for dir in packs/*/; do
   if ! node scripts/validate-pack.mjs "$dir"; then pack_ok=0; fi
 done
 if [ "$found_pack" = 0 ]; then bad "no pack found under packs/"; elif [ "$pack_ok" = 1 ]; then ok "all packs valid"; else bad "pack validation failed"; fi
+if ! node scripts/validate-catalog.mjs packs; then bad "catalog validation failed"; pack_ok=0; fi
+if [ "$pack_ok" = 1 ] && [ "$found_pack" = 1 ]; then ok "catalog valid"; fi
 
 step "4/6 · Zero external CDN / network dependencies in shell"
 cdn_hits=$(grep -rnE 'https?://' index.html sw.js manifest.json css js 2>/dev/null | grep -vE 'w3\.org|example\.com|localhost|127\.0\.0\.1' || true)

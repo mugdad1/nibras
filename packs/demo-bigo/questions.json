@@ -1,0 +1,72 @@
+[
+  {
+    "id": "bigo-m-1",
+    "topic": "big-o",
+    "pg": 1,
+    "k": "M",
+    "prompt": "What does O(n) describe?",
+    "opts": [
+      "Constant time regardless of input size",
+      "Growth proportional to the input size n",
+      "Quadratic growth in n",
+      "Logarithmic growth in n"
+    ],
+    "answer": 1,
+    "why": "O(n) means the work grows linearly with n."
+  },
+  {
+    "id": "bigo-m-2",
+    "topic": "big-o",
+    "pg": 1,
+    "k": "M",
+    "prompt": "Which notation describes an asymptotic upper bound on growth?",
+    "opts": ["Big-O (O)", "Big-Omega (Ω)", "Big-Theta (Θ)", "A fixed unit of time"],
+    "answer": 0,
+    "why": "Big-O gives an upper bound: the work grows no faster than this rate."
+  },
+  {
+    "id": "bigo-s-1",
+    "topic": "big-o",
+    "pg": 1,
+    "k": "S",
+    "prompt": "What must be true before binary search can be used on an array?",
+    "opts": [
+      "The array is sorted",
+      "The array contains only numbers",
+      "The array has no duplicates",
+      "The array length is a power of two"
+    ],
+    "answer": 0,
+    "why": "Binary search halves the search space using order, so the input must be sorted."
+  },
+  {
+    "id": "bigo-s-2",
+    "topic": "big-o",
+    "pg": 2,
+    "k": "S",
+    "prompt": "Which growth rate is best for very large inputs?",
+    "opts": ["O(1)", "O(log n)", "O(n)", "O(n²)"],
+    "answer": 0,
+    "why": "O(1) does not grow with input size, so it is the cheapest for large inputs."
+  },
+  {
+    "id": "bigo-c-1",
+    "topic": "big-o",
+    "pg": 2,
+    "k": "C",
+    "prompt": "Complete the comment: this loop runs once per element, so its time is linear.",
+    "code": "for (let i = 0; i < n; i++) {\n  // runs «gap» times\n}",
+    "keys": [["n"]],
+    "why": "The loop body runs n times, so the total work is O(n)."
+  },
+  {
+    "id": "bigo-c-2",
+    "topic": "big-o",
+    "pg": 2,
+    "k": "C",
+    "prompt": "Complete the function so it returns after one step, regardless of array length.",
+    "code": "function first(items) {\n  return items[«gap»]\n}",
+    "keys": [["0"]],
+    "why": "Reading the first element by index is O(1); it does not depend on the array length."
+  }
+]

@@ -12,12 +12,12 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <a class="skip" href="#main">تخطَّ إلى المحتوى</a>
+  <a class="skip" id="skipLink" href="#main">تخطَّ إلى المحتوى</a>
   <header class="topbar" id="topbar"></header>
   <main id="main" tabindex="-1" aria-live="polite">
     <div class="container loading" id="app">
       <div class="spinner" aria-hidden="true"></div>
-      <p>جارٍ تجهيز نبراس…</p>
+      <p id="appLoading">جارٍ تجهيز نبراس…</p>
     </div>
   </main>
   <footer class="sitefoot container" id="sitefoot"></footer>
@@ -27,7 +27,7 @@
       <h2 id="confirmTitle">تأكيد</h2>
       <p id="confirmText"></p>
       <div class="actions end">
-        <button type="button" class="btn soft" data-a="dialog-cancel">إلغاء</button>
+        <button type="button" class="btn soft" id="confirmCancel" data-a="dialog-cancel">إلغاء</button>
         <button type="button" class="btn bright" id="confirmOk" data-a="dialog-ok">تأكيد</button>
       </div>
     </form>
@@ -37,7 +37,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <noscript>
-    <div class="container panel pad">نبراس يحتاج إلى JavaScript ليعمل. فعّله ثم أعد تحميل الصفحة.</div>
+    <div class="container panel pad" id="noscriptMsg">نبراس يحتاج إلى JavaScript ليعمل. فعّله ثم أعد تحميل الصفحة.</div>
   </noscript>
   <script type="module" src="js/app.js"></script>
 </body>

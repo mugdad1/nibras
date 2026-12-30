@@ -1,0 +1,7 @@
+{
+  "default": "demo",
+  "packs": [
+    { "id": "demo" },
+    { "id": "demo-bigo" }
+  ]
+}
