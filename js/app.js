@@ -221,7 +221,7 @@ function render() {
   let mapActive = activeMap[route] || ''
 
   if (route === 'home') {
-    html = homeView(pack, store, ui)
+    html = `<div class="container">${homeView(pack, store, ui)}</div>`
   } else if (route === 'read') {
     const pg = Number(param)
     const page = pack.pagesByPg.get(pg)

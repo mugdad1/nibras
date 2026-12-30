@@ -1,8 +1,8 @@
-// Nibras service worker: precache the app shell, use network-first for
-// content packs so educational content can be updated without bumping the
-// shell cache, and fall back to the cached shell for navigations offline.
+// Nibras service worker: precache the app shell, always try the network first
+// so fixes and content updates arrive immediately, and fall back to the cache
+// (including the cached shell for navigations) when offline.
 
-const CACHE = 'nibras-v1'
+const CACHE = 'nibras-v2'
 
 const SHELL = [
   './index.html',
@@ -72,19 +72,6 @@ function networkFirst(request, fallbackUrl) {
     })
 }
 
-function cacheFirst(request) {
-  return caches.match(request).then((cached) => {
-    if (cached) return cached
-    return fetch(request).then((response) => {
-      if (response && response.ok) {
-        const copy = response.clone()
-        caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
-      }
-      return response
-    })
-  })
-}
-
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
@@ -96,10 +83,5 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  if (url.pathname.includes('/packs/')) {
-    event.respondWith(networkFirst(request))
-    return
-  }
-
-  event.respondWith(cacheFirst(request))
+  event.respondWith(networkFirst(request))
 })
