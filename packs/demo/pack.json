@@ -1,0 +1,54 @@
+{
+  "id": "demo",
+  "dir": "rtl",
+  "title": {
+    "ar": "حزمة تجريبية — أساسيات الويب",
+    "en": "Demo Pack — Web Basics"
+  },
+  "description": {
+    "ar": "حزمة صغيرة توضّح بنية الحزم في نبراس: ثلاث شابترات، ست صفحات، وثمانية عشر سؤالًا متنوعًا. استبدلها بحزمك الدراسية."
+  },
+  "groups": [
+    { "id": "markup", "code": "H", "ar": "بنية الصفحة", "en": "Markup", "color": "orange" },
+    { "id": "style", "code": "C", "ar": "التنسيق", "en": "Styling", "color": "purple" },
+    { "id": "logic", "code": "J", "ar": "المنطق", "en": "Logic", "color": "blue" }
+  ],
+  "topics": [
+    {
+      "id": "html",
+      "group": "markup",
+      "num": 1,
+      "ar": "أساسيات HTML",
+      "en": "HTML Essentials",
+      "src": "حزمة نبراس التجريبية",
+      "pages": [
+        { "pg": 1, "ar": "بنية المستند والعناصر", "en": "Document Structure & Elements", "md": "pages/html-1.md" },
+        { "pg": 2, "ar": "الروابط والقوائم والنماذج", "en": "Links, Lists & Forms", "md": "pages/html-2.md" }
+      ]
+    },
+    {
+      "id": "css",
+      "group": "style",
+      "num": 2,
+      "ar": "أساسيات CSS",
+      "en": "CSS Essentials",
+      "src": "حزمة نبراس التجريبية",
+      "pages": [
+        { "pg": 3, "ar": "المحدّدات والوراثة", "en": "Selectors & Inheritance", "md": "pages/css-1.md" },
+        { "pg": 4, "ar": "الصندوق والتخطيط المنطقي", "en": "Box Model & Logical Layout", "md": "pages/css-2.md" }
+      ]
+    },
+    {
+      "id": "js",
+      "group": "logic",
+      "num": 3,
+      "ar": "أساسيات JavaScript",
+      "en": "JavaScript Essentials",
+      "src": "حزمة نبراس التجريبية",
+      "pages": [
+        { "pg": 5, "ar": "المتغيّرات والدوال", "en": "Variables & Functions", "md": "pages/js-1.md" },
+        { "pg": 6, "ar": "المصفوفات والكائنات", "en": "Arrays & Objects", "md": "pages/js-2.md" }
+      ]
+    }
+  ]
+}

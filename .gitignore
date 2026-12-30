@@ -1,0 +1,13 @@
+# Local tooling and caches
+.cache/
+.DS_Store
+Thumbs.db
+*.log
+
+# Dependency folders (none are required for Nibras, but ignore if added locally)
+node_modules/
+
+# Editor / OS junk
+.idea/
+.vscode/
+*.swp
