@@ -56,6 +56,8 @@ test('progress mutations persist and reload from the same key', () => {
   assert.equal(b.state.settings.theme, 'gruvbox')
   assert.equal(b.state.settings.language, 'en')
   assert.deepEqual(b.weakQuestionIds([{ id: 'q1' }, { id: 'q2' }]), ['q1'])
+  b.recordQuestion('q2', false, false)
+  assert.deepEqual(b.weakQuestionIds([{ id: 'q1' }, { id: 'q2' }, { id: 'q3' }]), ['q1'], 'skipped/never-attempted questions are not weak')
 })
 
 test('subjects keep isolated progress while settings stay global', () => {

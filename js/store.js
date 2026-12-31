@@ -334,7 +334,12 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
     weakQuestionIds(questions) {
       const pack = activePack()
       return questions
-        .filter((q) => pack.q[q.id]?.last === false)
+        .filter((q) => {
+          const stats = pack.q[q.id]
+          return isObject(stats)
+            && stats.last === false
+            && (finiteCount(stats.right) + finiteCount(stats.wrong) > 0)
+        })
         .sort((a, b) => (pack.q[b.id]?.wrong || 0) - (pack.q[a.id]?.wrong || 0))
         .map((q) => q.id)
     },
