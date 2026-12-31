@@ -197,6 +197,7 @@ const STRINGS = {
 
     'app.toastExported': 'تم تصدير ملف التقدّم.',
     'app.toastImported': 'تم استيراد التقدّم بنجاح.',
+    'app.toastImportPackMissing': 'تم استيراد التقدّم، لكن المادة المطلوبة غير متاحة؛ تم الإبقاء على المادة الحالية.',
     'app.toastCleared': 'تم مسح التقدّم.',
     'app.toastImportFailed': 'تعذّر استيراد الملف.',
     'app.toastNoExamQuestions': 'لا توجد أسئلة كافية للاختبار الشامل.',
@@ -215,6 +216,7 @@ const STRINGS = {
     'app.packInvalid': 'بنية المادة غير صالحة. راجع docs/PACK_FORMAT.md.',
     'app.unknownError': 'خطأ غير معروف',
     'app.retry': 'إعادة المحاولة',
+    'app.useDefaultPack': 'استخدم المادة الافتراضية',
 
     'store.badJson': 'صيغة الملف ليست JSON صالحًا.',
     'store.incompatible': 'ملف التقدّم غير متوافق مع نبراس.',
@@ -412,6 +414,7 @@ const STRINGS = {
 
     'app.toastExported': 'Progress file exported.',
     'app.toastImported': 'Progress imported successfully.',
+    'app.toastImportPackMissing': 'Progress imported, but the selected subject is unavailable; the current subject was kept.',
     'app.toastCleared': 'Progress cleared.',
     'app.toastImportFailed': 'Could not import this file.',
     'app.toastNoExamQuestions': 'Not enough questions for the final exam.',
@@ -430,6 +433,7 @@ const STRINGS = {
     'app.packInvalid': 'The subject pack is malformed. See docs/PACK_FORMAT.md.',
     'app.unknownError': 'Unknown error',
     'app.retry': 'Try again',
+    'app.useDefaultPack': 'Use the default subject',
 
     'store.badJson': 'The file is not valid JSON.',
     'store.incompatible': 'This progress file is not compatible with Nibras.',

@@ -35,7 +35,7 @@ function finishControl(topic, store, pack, lang) {
   return btn(`start:${key}`, runPending(store, key) ? t(lang, 'home.resumeQuiz') : t(lang, 'home.chapterQuiz'), 'primary', 'test')
 }
 
-export function headerView({ active, theme, pendingCount = 0, lang, packId = '', catalog = null }) {
+export function headerView({ active, theme, pending = {}, lang, packId = '', catalog = null }) {
   const navItems = [
     ['home', 'book', t(lang, 'nav.chapters')],
     ['train', 'sliders', t(lang, 'nav.train')],
@@ -52,7 +52,7 @@ export function headerView({ active, theme, pendingCount = 0, lang, packId = '',
     </button>
     ${picker}
     <nav aria-label="${t(lang, 'nav.main')}">
-      ${navItems.map(([key, icon, text]) => `<button type="button" class="${active === key ? 'here' : ''}" data-a="go:${key}" ${active === key ? 'aria-current="page"' : ''}>${ico(icon)}${text}${key === 'final' && pendingCount ? `<span class="nav-dot" aria-label="${t(lang, 'nav.pending')}"></span>` : ''}</button>`).join('')}
+      ${navItems.map(([key, icon, text]) => `<button type="button" class="${active === key ? 'here' : ''}" data-a="go:${key}" ${active === key ? 'aria-current="page"' : ''}>${ico(icon)}${text}${pending[key] ? `<span class="nav-dot" aria-label="${t(lang, 'nav.pending')}"></span>` : ''}</button>`).join('')}
     </nav>
     <div class="header-actions">
       <button type="button" class="iconbtn langbtn" data-a="lang-toggle" aria-label="${t(lang, 'nav.lang')}" title="${t(lang, 'nav.lang')}" ${lang === 'ar' ? 'lang="en"' : 'lang="ar"'}><span aria-hidden="true">${lang === 'ar' ? 'EN' : 'ع'}</span></button>
@@ -250,7 +250,7 @@ export function trainView(pack, store, setting) {
   const groups = [['all', t(lang, 'train.allGroups')], ...pack.groups.map((group) => [group.id, localized(group, lang) || group.id])]
   const formats = [['all', t(lang, 'train.mixed')], ...['M', 'S', 'C'].map((kind) => [kind, kindLabel(lang, kind)])]
   const sizes = [...[5, 10, 20].filter((value) => value < n).map((value) => [value, String(value)]), [0, t(lang, 'train.allN', { count: n })]]
-  const choices = (key, values) => `<div class="options">${values.map(([value, text]) => btn(`setting:${key}:${value}`, esc(text), '', '', `aria-pressed="${String(setting[key]) === String(value)}"`)).join('')}</div>`
+  const choices = (key, values) => `<div class="options">${values.map(([value, text]) => btn(`setting:${key}:${value}`, text, '', '', `aria-pressed="${String(setting[key]) === String(value)}"`)).join('')}</div>`
   const resumeCustom = runPending(store, 'custom') ? resumeCard(store.pack.runs.custom, 'custom', pack, lang) : ''
   const resumeWrong = runPending(store, 'wrong') ? resumeCard(store.pack.runs.wrong, 'wrong', pack, lang) : ''
 

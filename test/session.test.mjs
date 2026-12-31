@@ -16,6 +16,7 @@ import {
   scoreRun,
   kindBreakdown,
   wrongIds,
+  sanitizeRun,
   recordRunResults,
 } from '../js/session.js'
 
@@ -121,6 +122,30 @@ test('wrongIds skips question IDs that no longer exist in the pack', () => {
   run.answers.s1 = 0
   assert.deepEqual(wrongIds(run, byId), ['m1'])
   assert.equal(scoreRun(run, byId).points, 1)
+})
+
+test('sanitizeRun drops stale/duplicate ids and repairs answers and orders', () => {
+  const run = createRun({ title: 't', mode: 'practice', ids: ['m1', 'm1', 'gone', 'c1', 's1'], questions })
+  run.pos = 99
+  run.answers.m1 = 99
+  run.answers.gone = 0
+  run.answers.c1 = 'bad'
+  run.answers.s1 = 0
+  run.orders = { m1: [0, 0], c1: [1], s1: [1, 0] }
+  run.checked = { gone: true, m1: true, s1: 'yes' }
+
+  sanitizeRun(run, byId)
+  assert.deepEqual(run.ids, ['m1', 'c1', 's1'])
+  assert.equal(run.pos, 2)
+  assert.deepEqual(run.answers, { s1: 0 })
+  assert.deepEqual(run.orders, { s1: [1, 0] })
+  assert.deepEqual(run.checked, { m1: true })
+
+  run.answers.m1 = 1
+  run.orders.m1 = [2, 0, 1]
+  sanitizeRun(run, byId)
+  assert.equal(run.answers.m1, 1)
+  assert.deepEqual(run.orders.m1, [2, 0, 1])
 })
 
 test('recordRunResults reports every question and unanswered counts as wrong', () => {

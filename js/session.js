@@ -160,6 +160,57 @@ export function wrongIds(run, byId) {
   })
 }
 
+function validOrder(order, total) {
+  return Array.isArray(order)
+    && order.length === total
+    && order.every((value) => Number.isInteger(value) && value >= 0 && value < total)
+    && new Set(order).size === total
+}
+
+// Drops references to removed questions and repairs answers/option orders that
+// no longer match the loaded pack. Mutates and returns the run for convenience.
+export function sanitizeRun(run, byId) {
+  if (!run || typeof run !== 'object') return run
+  const ids = []
+  const idSet = new Set()
+  for (const qid of Array.isArray(run.ids) ? run.ids : []) {
+    if (typeof qid !== 'string' || idSet.has(qid) || !byId.has(qid)) continue
+    idSet.add(qid)
+    ids.push(qid)
+  }
+  run.ids = ids
+  const rawPos = Number.isInteger(run.pos) ? run.pos : 0
+  run.pos = Math.max(0, Math.min(rawPos, Math.max(ids.length - 1, 0)))
+  if (!run.answers || typeof run.answers !== 'object' || Array.isArray(run.answers)) run.answers = {}
+  if (!run.orders || typeof run.orders !== 'object' || Array.isArray(run.orders)) run.orders = {}
+  if (!run.checked || typeof run.checked !== 'object' || Array.isArray(run.checked)) run.checked = {}
+
+  for (const qid of Object.keys(run.answers)) {
+    const question = idSet.has(qid) ? byId.get(qid) : null
+    if (!question) {
+      delete run.answers[qid]
+      continue
+    }
+    const answer = run.answers[qid]
+    if (question.k === 'C') {
+      if (!Array.isArray(answer)) delete run.answers[qid]
+      else run.answers[qid] = answer.map((part) => (typeof part === 'string' ? part : ''))
+    } else if (!Number.isInteger(answer) || answer < 0 || answer >= (question.opts?.length || 0)) {
+      delete run.answers[qid]
+    }
+  }
+  for (const qid of Object.keys(run.orders)) {
+    const question = idSet.has(qid) ? byId.get(qid) : null
+    if (!question || question.k === 'C' || !validOrder(run.orders[qid], question.opts?.length || 0)) {
+      delete run.orders[qid]
+    }
+  }
+  for (const qid of Object.keys(run.checked)) {
+    if (!idSet.has(qid) || run.checked[qid] !== true) delete run.checked[qid]
+  }
+  return run
+}
+
 export function recordRunResults(run, byId, record) {
   for (const qid of run.ids) {
     const q = byId.get(qid)

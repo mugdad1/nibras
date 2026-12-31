@@ -32,8 +32,20 @@ export function emptyState() {
   }
 }
 
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 function isObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function safeKey(value) {
+  return typeof value === 'string' && value.length > 0 && !RESERVED_KEYS.has(value)
+}
+
+function cleanPackId(value, fallback = DEFAULT_PACK_ID) {
+  if (typeof value !== 'string') return fallback
+  const trimmed = value.trim()
+  return safeKey(trimmed) ? trimmed : fallback
 }
 
 function finiteCount(value) {
@@ -42,10 +54,19 @@ function finiteCount(value) {
 
 function normalizeRun(run) {
   if (!isObject(run)) return null
-  const ids = Array.isArray(run.ids) ? run.ids.filter((id) => typeof id === 'string' && id) : []
+  const ids = []
+  const idSet = new Set()
+  if (Array.isArray(run.ids)) {
+    for (const id of run.ids) {
+      if (!safeKey(id) || idSet.has(id)) continue
+      idSet.add(id)
+      ids.push(id)
+    }
+  }
   const answers = {}
   if (isObject(run.answers)) {
     for (const [qid, value] of Object.entries(run.answers)) {
+      if (!safeKey(qid)) continue
       if (typeof value === 'number' && Number.isFinite(value)) {
         answers[qid] = value
       } else if (Array.isArray(value)) {
@@ -56,15 +77,16 @@ function normalizeRun(run) {
   const orders = {}
   if (isObject(run.orders)) {
     for (const [qid, order] of Object.entries(run.orders)) {
-      if (Array.isArray(order) && order.every((value) => Number.isInteger(value) && value >= 0)) {
-        orders[qid] = [...order]
-      }
+      if (!safeKey(qid) || !Array.isArray(order) || !order.length) continue
+      const valid = order.every((value) => Number.isInteger(value) && value >= 0)
+        && new Set(order).size === order.length
+      if (valid) orders[qid] = [...order]
     }
   }
   const checked = {}
   if (isObject(run.checked)) {
     for (const [qid, value] of Object.entries(run.checked)) {
-      if (value === true) checked[qid] = true
+      if (safeKey(qid) && value === true) checked[qid] = true
     }
   }
   const rawPos = Number.isInteger(run.pos) ? run.pos : 0
@@ -88,7 +110,7 @@ function normalizePackState(input) {
   const runs = {}
   if (isObject(input?.runs)) {
     for (const [key, run] of Object.entries(input.runs)) {
-      if (typeof key !== 'string' || !key) continue
+      if (!safeKey(key)) continue
       const clean = normalizeRun(run)
       if (clean) runs[key] = clean
     }
@@ -96,19 +118,19 @@ function normalizePackState(input) {
   const best = {}
   if (isObject(input?.best)) {
     for (const [key, value] of Object.entries(input.best)) {
-      if (Number.isFinite(value) && value >= 0 && value <= 100) best[key] = value
+      if (safeKey(key) && Number.isFinite(value) && value >= 0 && value <= 100) best[key] = value
     }
   }
   const seen = {}
   if (isObject(input?.seen)) {
     for (const [key, value] of Object.entries(input.seen)) {
-      if (value === 'end') seen[key] = 'end'
+      if (safeKey(key) && value === 'end') seen[key] = 'end'
     }
   }
   const q = {}
   if (isObject(input?.q)) {
     for (const [qid, stats] of Object.entries(input.q)) {
-      if (!isObject(stats)) continue
+      if (!safeKey(qid) || !isObject(stats)) continue
       q[qid] = {
         seen: finiteCount(stats.seen),
         right: finiteCount(stats.right),
@@ -131,7 +153,7 @@ function normalizeSettings(input) {
   return {
     theme: THEMES.includes(input?.theme) ? input.theme : 'gruvbox',
     language: LANGUAGES.includes(input?.language) ? input.language : 'ar',
-    pack: typeof input?.pack === 'string' && input.pack.trim() ? input.pack.trim() : DEFAULT_PACK_ID,
+    pack: cleanPackId(input?.pack),
   }
 }
 
@@ -151,23 +173,23 @@ export function isLegacyState(value) {
     && isObject(value.q)
 }
 
-function migrateLegacy(input) {
-  const packId = typeof input.settings?.pack === 'string' && input.settings.pack.trim()
-    ? input.settings.pack.trim()
-    : DEFAULT_PACK_ID
+function migrateLegacy(input, language = 'ar') {
+  const packId = cleanPackId(input.settings?.pack)
+  const lang = LANGUAGES.includes(language) ? language : 'ar'
   return {
     version: VERSION,
-    settings: normalizeSettings({ theme: input.settings?.theme, language: 'ar', pack: packId }),
+    settings: normalizeSettings({ theme: input.settings?.theme, language: lang, pack: packId }),
     packs: { [packId]: normalizePackState(input) },
   }
 }
 
-export function normalizeState(input) {
-  if (isLegacyState(input)) return migrateLegacy(input)
+export function normalizeState(input, { language = 'ar' } = {}) {
+  if (isLegacyState(input)) return migrateLegacy(input, language)
   if (!isValidState(input)) return emptyState()
   const packs = {}
   for (const [id, value] of Object.entries(input.packs)) {
-    if (typeof id === 'string' && id.trim() && isObject(value)) packs[id] = normalizePackState(value)
+    const clean = typeof id === 'string' ? id.trim() : ''
+    if (safeKey(clean) && isObject(value)) packs[clean] = normalizePackState(value)
   }
   return {
     version: VERSION,
@@ -224,7 +246,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
   memory = state
 
   function ensurePack(id) {
-    const packId = typeof id === 'string' && id.trim() ? id.trim() : defaultPack
+    const packId = cleanPackId(id, defaultPack)
     if (!isObject(state.packs[packId])) state.packs[packId] = emptyPackState()
     return state.packs[packId]
   }
@@ -284,7 +306,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
     },
 
     setBest(topicId, score) {
-      if (!Number.isFinite(score)) return false
+      if (!safeKey(topicId) || !Number.isFinite(score)) return false
       const pack = activePack()
       const previous = pack.best[topicId]
       if (previous === undefined || score > previous) {
@@ -296,6 +318,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
     },
 
     recordQuestion(qid, ok, answered = true) {
+      if (!safeKey(qid)) return
       const pack = activePack()
       const previous = isObject(pack.q[qid]) ? pack.q[qid] : {}
       const next = {
@@ -331,7 +354,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
     },
 
     setActivePack(packId) {
-      const next = typeof packId === 'string' && packId.trim() ? packId.trim() : defaultPack
+      const next = cleanPackId(packId, defaultPack)
       state.settings.pack = next
       ensurePack(next)
       save()
@@ -352,7 +375,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
       if (!isValidState(parsed) && !isLegacyState(parsed)) {
         throw codedError('incompatible', 'ملف التقدّم غير متوافق مع نبراس.')
       }
-      const next = normalizeState(parsed)
+      const next = normalizeState(parsed, { language: state.settings.language })
       Object.keys(state).forEach((keyName) => { delete state[keyName] })
       Object.assign(state, next)
       ensurePack(state.settings.pack)

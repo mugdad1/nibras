@@ -173,7 +173,15 @@ test('nested corruption and hostile best values are sanitised on load and import
       demo: {
         runs: {
           html: null,
-          css: { title: 'x', ids: ['q1'], finished: false, pos: 99, answers: { q1: 'bad' }, checked: { q1: 'yes' } },
+          css: {
+            title: 'x',
+            ids: ['q1', 'q1'],
+            finished: false,
+            pos: 99,
+            answers: { q1: 'bad' },
+            orders: { q1: [0, 0] },
+            checked: { q1: 'yes' },
+          },
         },
         best: { css: '<img src=x onerror=alert(1)>', html: 70, js: 150 },
         seen: { 1: 'end', 2: 'bogus' },
@@ -186,8 +194,9 @@ test('nested corruption and hostile best values are sanitised on load and import
   assert.equal(store.state.settings.theme, 'gruvbox')
   assert.equal(store.state.settings.language, 'ar')
   assert.equal(store.pack.runs.html, undefined)
+  assert.deepEqual(store.pack.runs.css.ids, ['q1'], 'duplicate ids removed')
   assert.equal(store.pack.runs.css.pos, 0, 'position clamped to valid range')
-  assert.deepEqual(store.pack.runs.css.orders, {})
+  assert.deepEqual(store.pack.runs.css.orders, {}, 'duplicate option order dropped')
   assert.equal(store.pack.best.html, 70)
   assert.equal(store.pack.best.css, undefined, 'string best value dropped')
   assert.equal(store.pack.best.js, undefined, 'out-of-range best dropped')
@@ -204,8 +213,41 @@ test('nested corruption and hostile best values are sanitised on load and import
   assert.deepEqual(viaImport.pack.q.q9, { seen: 1, right: 1, wrong: 0, last: true })
 })
 
-test('importing a version 1 export migrates it under demo', () => {
+test('reserved object keys cannot pollute prototypes or become active packs', () => {
+  const raw = `{
+    "version": 2,
+    "settings": { "theme": "gruvbox", "language": "en", "pack": "__proto__" },
+    "packs": {
+      "__proto__": { "runs": { "__proto__": { "ids": ["q1"] } }, "best": { "__proto__": 90 }, "seen": {}, "q": {} },
+      "constructor": { "runs": {}, "best": {}, "seen": {}, "q": {} },
+      "demo": {
+        "runs": {},
+        "best": {},
+        "seen": {},
+        "q": { "__proto__": { "seen": 5 }, "q1": { "seen": 1, "right": 1, "wrong": 0, "last": true } }
+      }
+    }
+  }`
+  const expectedProto = Object.getPrototypeOf({})
+  const store = createStore({ storage: memoryStorage({ [STORAGE_KEY]: raw }) })
+  assert.equal(store.state.settings.pack, 'demo')
+  assert.equal(Object.getPrototypeOf(store.state.packs), expectedProto)
+  assert.deepEqual(Object.keys(store.state.packs), ['demo'])
+  assert.equal(Object.getPrototypeOf(store.pack.runs), expectedProto)
+  assert.equal(typeof {}.seen, 'undefined')
+  assert.deepEqual(Object.keys(store.pack.q), ['q1'])
+  assert.equal(store.setActivePack('__proto__'), 'demo')
+  store.setBest('__proto__', 90)
+  store.recordQuestion('__proto__', true, true)
+  assert.equal(Object.getPrototypeOf(store.pack.best), expectedProto)
+  assert.deepEqual(store.pack.best, {})
+  assert.deepEqual(Object.keys(store.pack.q), ['q1'])
+  assert.equal(typeof {}.seen, 'undefined')
+})
+
+test('importing a version 1 export migrates it under demo and keeps the UI language', () => {
   const store = createStore({ storage: memoryStorage() })
+  store.setLanguage('en')
   store.importData(JSON.stringify({
     version: 1,
     runs: {},
@@ -217,6 +259,7 @@ test('importing a version 1 export migrates it under demo', () => {
     lastPg: 2,
   }))
   assert.equal(store.state.version, 2)
+  assert.equal(store.state.settings.language, 'en')
   assert.equal(store.pack.best.css, 64)
   assert.equal(store.pack.lastPg, 2)
 })

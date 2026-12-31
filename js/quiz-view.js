@@ -16,7 +16,8 @@ import { t, kindLabel, runTitle, questionCount } from './i18n.js'
 function formatAnswer(question, answer, lang) {
   if (answer === undefined || answer === null) return '—'
   if (question.k === 'C') {
-    return (answer || []).map((part, index) => t(lang, 'quiz.blankValue', { index: index + 1, value: part || '—' })).join(' · ')
+    const parts = Array.isArray(answer) ? answer : []
+    return parts.map((part, index) => t(lang, 'quiz.blankValue', { index: index + 1, value: part || '—' })).join(' · ')
   }
   if (Number.isInteger(answer) && question.opts?.[answer] !== undefined) return question.opts[answer]
   return '—'
@@ -42,9 +43,19 @@ function codeWithGaps(question, answer, locked, lang) {
   return html
 }
 
+function optionOrder(question, run) {
+  const total = question.opts?.length || 0
+  const natural = Array.from({ length: total }, (_, index) => index)
+  const order = run.orders?.[question.id]
+  if (!Array.isArray(order) || order.length !== total) return natural
+  const valid = order.every((value) => Number.isInteger(value) && value >= 0 && value < total)
+    && new Set(order).size === total
+  return valid ? order : natural
+}
+
 function optionsHtml(question, run, locked, lang) {
   const selected = run.answers[question.id]
-  const order = run.orders[question.id] || question.opts.map((_, index) => index)
+  const order = optionOrder(question, run)
   return `<div class="opts" role="group" aria-label="${t(lang, 'quiz.options')}">${order.map((optIndex, position) => {
     const isPicked = selected === optIndex
     const isRight = optIndex === question.answer
@@ -149,9 +160,9 @@ function activeQuizView(pack, store, key, run) {
           ${btn('prev', t(lang, 'common.prev'), 'slim', '', pos === 0 ? 'disabled' : '')}
           <span class="qcount" dir="ltr">${pos + 1} / ${total}</span>
           ${!last ? btn('next', t(lang, 'common.next'), 'primary slim') : ''}
-          ${isExam || last || answered === total ? btn(`finish:${esc(key)}`, esc(finishLabel), isExam ? 'bright' : 'primary', 'check', confirmAttr) : ''}
+          ${isExam || last || answered === total ? btn(`finish:${esc(key)}`, finishLabel, isExam ? 'bright' : 'primary', 'check', confirmAttr) : ''}
         </div>
-        ${!isExam && !last ? `<div class="actions endrow">${btn(`finish:${esc(key)}`, esc(finishLabel), 'quiet slim', 'check', answered ? '' : 'disabled')}</div>` : ''}
+        ${!isExam && !last ? `<div class="actions endrow">${btn(`finish:${esc(key)}`, finishLabel, 'quiet slim', 'check', answered ? '' : 'disabled')}</div>` : ''}
       </div>
       <aside class="panel qside">
         <h3>${t(lang, 'quiz.questions')}</h3>

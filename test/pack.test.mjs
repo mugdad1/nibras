@@ -60,6 +60,10 @@ test('runtime pack shape check matches the schema for good and bad packs', () =>
   }
   code((pack) => { pack.dir = 'up' })
   code((pack) => { pack.title.ar = '' })
+  code((pack) => { pack.topics[0].pages[0].md = '../../index.html' })
+  code((pack) => { pack.topics[0].pages[0].md = 'https://example.com/page.md' })
+  code((pack) => { pack.topics[0].pages[0].md = '/etc/passwd' })
+  code((pack, questions) => { questions[0].id = '__proto__' })
   code((pack, questions) => { questions[0].id = questions[1].id })
   code((pack, questions) => {
     const target = questions.find((q) => q.k === 'C')

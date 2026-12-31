@@ -28,7 +28,7 @@ export function ico(name, extraClass = '') {
 }
 
 export function btn(action, label, variant = '', icon = '', extra = '') {
-  return `<button type="button" class="btn ${variant}" data-a="${esc(action)}" ${extra}>${ico(icon)}<span>${label}</span></button>`
+  return `<button type="button" class="btn ${variant}" data-a="${esc(action)}" ${extra}>${ico(icon)}<span>${esc(String(label ?? ''))}</span></button>`
 }
 
 export function meter(done, total) {

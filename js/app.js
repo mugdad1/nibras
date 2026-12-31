@@ -33,6 +33,7 @@ import {
   answeredCount,
   isComplete,
   isCorrect,
+  sanitizeRun,
   shuffle,
 } from './session.js'
 
@@ -53,6 +54,7 @@ let seenObserver = null
 let toastTimer = null
 let switchingPack = false
 let lastRouteView = ''
+let pendingViewReset = false
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const langOf = () => store.state.settings.language
@@ -66,7 +68,8 @@ function toast(message) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600)
 }
 
-function navigate(hash) {
+function navigate(hash, { reset = false } = {}) {
+  if (reset) pendingViewReset = true
   if (location.hash === hash) render()
   else location.hash = hash
 }
@@ -103,7 +106,7 @@ function startRun(key, { silent = false, force = false } = {}) {
     if (existing && !existing.finished) {
       state.last = key
       store.save()
-      if (!silent) navigate(`#/quiz/${key}`)
+      if (!silent) navigate(`#/quiz/${key}`, { reset: true })
       return
     }
   }
@@ -135,7 +138,7 @@ function startRun(key, { silent = false, force = false } = {}) {
   state.runs[key] = run
   state.last = key
   store.save()
-  if (!silent) navigate(`#/quiz/${key}`)
+  if (!silent) navigate(`#/quiz/${key}`, { reset: true })
 }
 
 function startWrongRun(fromKey) {
@@ -156,7 +159,7 @@ function startWrongRun(fromKey) {
   state.runs.wrong = run
   state.last = 'wrong'
   store.save()
-  navigate('#/quiz/wrong')
+  navigate('#/quiz/wrong', { reset: true })
 }
 
 function finishRun(key) {
@@ -173,6 +176,7 @@ function finishRun(key) {
   }
   state.last = key
   store.save()
+  pendingViewReset = true
   render()
 }
 
@@ -256,6 +260,24 @@ function syncUrlPack(id) {
   }
 }
 
+function reconcileRuns() {
+  if (!pack) return
+  const state = store.pack
+  let changed = false
+  for (const [key, run] of Object.entries(state.runs)) {
+    const before = JSON.stringify(run)
+    sanitizeRun(run, pack.questionsById)
+    if (!run.ids.length && run.finished !== true) {
+      delete state.runs[key]
+      if (state.last === key) state.last = ''
+      changed = true
+      continue
+    }
+    if (JSON.stringify(run) !== before) changed = true
+  }
+  if (changed) store.save()
+}
+
 async function switchPack(id) {
   if (!id || switchingPack) return
   if (pack && id === pack.id) return
@@ -266,11 +288,11 @@ async function switchPack(id) {
     const nextPack = await loadPack(id)
     pack = nextPack
     store.setActivePack(pack.id)
+    reconcileRuns()
     ensureCatalogEntry(pack)
     resetUiState()
     syncUrlPack(pack.id)
-    navigate('#/home')
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    navigate('#/home', { reset: true })
   } catch {
     toast(t(langOf(), 'app.toastPackFailed'))
     render()
@@ -283,13 +305,27 @@ async function switchPack(id) {
 
 // ─── Rendering ───────────────────────────────────────────────────────────────
 
+function pendingNav() {
+  const pending = { home: false, train: false, final: false }
+  for (const [key, run] of Object.entries(store.pack.runs)) {
+    if (!run || run.finished) continue
+    const scope = run.scope || (key === 'exam'
+      ? 'exam'
+      : key === 'custom' || key === 'wrong'
+        ? 'custom'
+        : pack?.topicsById?.has(key) ? 'topic' : '')
+    if (scope === 'topic') pending.home = true
+    else if (scope === 'exam') pending.final = true
+    else if (scope === 'custom') pending.train = true
+  }
+  return pending
+}
+
 function currentHeader(active) {
-  const state = store.pack
-  const pending = Object.values(state.runs).filter((run) => run && !run.finished).length
   return headerView({
     active,
     theme: store.state.settings.theme,
-    pendingCount: pending,
+    pending: pendingNav(),
     lang: langOf(),
     packId: pack?.id || '',
     catalog,
@@ -362,7 +398,9 @@ function render() {
     }
   }
   document.title = pageTitle(route, param)
-  if (lastRouteView && routeView !== lastRouteView) {
+  const shouldReset = pendingViewReset || (lastRouteView && routeView !== lastRouteView)
+  pendingViewReset = false
+  if (shouldReset) {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
     main.focus({ preventScroll: true })
   }
@@ -418,6 +456,20 @@ function changeLanguage(next) {
 function handleAction(action) {
   const lang = langOf()
   if (action === 'reload') {
+    location.reload()
+    return
+  }
+
+  if (action === 'use-default-pack') {
+    const fallback = catalog.default || DEFAULT_PACK
+    try {
+      const url = new URL(location.href)
+      url.searchParams.set('pack', fallback)
+      url.hash = '#/home'
+      history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    } catch {
+      // Fall through to reload; boot still falls back when no explicit pack is valid.
+    }
     location.reload()
     return
   }
@@ -695,6 +747,7 @@ $('#importFile')?.addEventListener('change', async (event) => {
     applyLanguage(store.state.settings.language)
     syncChromeLanguage(store.state.settings.language)
     const storedPack = store.state.settings.pack
+    let missingPack = false
     if (storedPack !== pack?.id) {
       let nextPack = null
       try {
@@ -702,12 +755,18 @@ $('#importFile')?.addEventListener('change', async (event) => {
       } catch {
         nextPack = null
       }
-      pack = nextPack || pack
-      if (nextPack) ensureCatalogEntry(nextPack)
+      if (nextPack) {
+        pack = nextPack
+        ensureCatalogEntry(nextPack)
+      } else {
+        missingPack = Boolean(storedPack)
+      }
       store.setActivePack(pack.id)
-      resetUiState()
     }
-    toast(t(langOf(), 'app.toastImported'))
+    reconcileRuns()
+    syncUrlPack(pack.id)
+    resetUiState()
+    toast(t(langOf(), missingPack ? 'app.toastImportPackMissing' : 'app.toastImported'))
     render()
   } catch (error) {
     const lang = langOf()
@@ -757,7 +816,10 @@ function showPackError(error) {
   $('#app').innerHTML = `<div class="panel pad stack"><h1>${t(lang, 'app.packErrorTitle')}</h1>
     <p>${escapeText(packErrorMessage(error, lang))}</p>
     <p class="muted">${t(lang, 'app.packErrorBody')}</p>
-    <button type="button" class="btn primary" data-a="reload">${t(lang, 'app.retry')}</button></div>`
+    <div class="actions">
+      <button type="button" class="btn primary" data-a="reload">${t(lang, 'app.retry')}</button>
+      <button type="button" class="btn soft" data-a="use-default-pack">${t(lang, 'app.useDefaultPack')}</button>
+    </div></div>`
 }
 
 async function initialPack() {
@@ -789,6 +851,7 @@ async function initialPack() {
 }
 
 async function boot() {
+  registerServiceWorker()
   applyTheme(store.state.settings.theme)
   const language = applyLanguage(store.state.settings.language)
   syncChromeLanguage(language)
@@ -800,22 +863,24 @@ async function boot() {
   }
   pack = loaded
   store.setActivePack(pack.id)
+  reconcileRuns()
   ensureCatalogEntry(pack)
   if (!location.hash || location.hash === '#/' || location.hash === '#') {
     history.replaceState(null, '', `${location.pathname}${location.search}#/home`)
   }
   render()
-  registerServiceWorker()
 }
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return
   if (!/^https?:$/.test(location.protocol)) return
-  window.addEventListener('load', () => {
+  const register = () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {
       // Offline support is a progressive enhancement; ignore registration errors.
     })
-  })
+  }
+  if (document.readyState === 'complete') register()
+  else window.addEventListener('load', register, { once: true })
 }
 
 boot()

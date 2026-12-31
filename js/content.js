@@ -27,6 +27,27 @@ function codedError(code, message, extra = {}) {
   return error
 }
 
+const RESERVED_IDS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function safeId(value) {
+  return typeof value === 'string' && value.length > 0 && !RESERVED_IDS.has(value)
+}
+
+function safePagePath(md) {
+  if (typeof md !== 'string' || !md || md.startsWith('/') || md.includes('\\')) return false
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(md)) return false
+  try {
+    const root = new URL('https' + '://nibras.invalid/packs/pack/')
+    const resolved = new URL(md, root)
+    return resolved.origin === root.origin
+      && resolved.pathname.startsWith(root.pathname)
+      && !resolved.search
+      && !resolved.hash
+  } catch {
+    return false
+  }
+}
+
 async function fetchText(url) {
   const res = await fetch(url, { cache: 'no-store' })
   if (!res.ok) {
@@ -51,6 +72,7 @@ export function assertPackShape(pack, questions, id) {
   const invalid = (message) => {
     throw codedError('invalid-pack', message, { pack: id })
   }
+  if (!safeId(id)) invalid('معرّف الحزمة غير صالح.')
   if (!pack || typeof pack !== 'object') invalid('ملف الحزمة غير صالح.')
   if (!['rtl', 'ltr'].includes(pack.dir)) invalid('pack.dir يجب أن يكون rtl أو ltr.')
   if (!pack.title?.ar || typeof pack.title.ar !== 'string') invalid('الحزمة تحتاج عنوانًا عربيًا (title.ar).')
@@ -60,7 +82,7 @@ export function assertPackShape(pack, questions, id) {
   if (!Array.isArray(questions)) invalid('ملف الأسئلة يجب أن يكون مصفوفة.')
   const groupIds = new Set()
   for (const group of pack.groups) {
-    if (!group || typeof group.id !== 'string' || !group.id) invalid('مجموعة بلا id.')
+    if (!group || !safeId(group.id)) invalid('مجموعة بلا id صالح.')
     if (groupIds.has(group.id)) invalid(`معرّف مجموعة مكرر: ${group.id}`)
     groupIds.add(group.id)
     if (typeof group.ar !== 'string' || !group.ar) invalid(`المجموعة ${group.id} تحتاج ar.`)
@@ -68,7 +90,7 @@ export function assertPackShape(pack, questions, id) {
   const topicIds = new Set()
   const pgs = new Map()
   for (const topic of pack.topics) {
-    if (!topic || typeof topic.id !== 'string' || !topic.id) invalid('موضوع بلا id.')
+    if (!topic || !safeId(topic.id)) invalid('موضوع بلا id صالح.')
     if (topicIds.has(topic.id)) invalid(`معرّف موضوع مكرر أو مفقود: ${topic.id}`)
     topicIds.add(topic.id)
     if (typeof topic.ar !== 'string' || !topic.ar) invalid(`الموضوع ${topic.id} يحتاج ar.`)
@@ -79,11 +101,12 @@ export function assertPackShape(pack, questions, id) {
       pgs.set(page.pg, topic.id)
       if (!page.ar || typeof page.ar !== 'string') invalid(`الصفحة ${page.pg} تحتاج ar.`)
       if (!page.md || typeof page.md !== 'string') invalid(`الصفحة ${page.pg} بلا ملف markdown.`)
+      if (!safePagePath(page.md)) invalid(`الصفحة ${page.pg} تشير إلى مسار ملف غير مسموح.`)
     }
   }
   const qids = new Set()
   for (const q of questions) {
-    if (!q || typeof q.id !== 'string' || !q.id) invalid('سؤال بلا id.')
+    if (!q || !safeId(q.id)) invalid('سؤال بلا id صالح.')
     if (qids.has(q.id)) invalid(`معرّف سؤال مكرر: ${q.id}`)
     qids.add(q.id)
     if (!topicIds.has(q.topic)) invalid(`سؤال بمعرّف/موضوع غير صالح: ${q.id}`)
