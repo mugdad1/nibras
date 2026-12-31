@@ -67,8 +67,20 @@ for (const file of fs.readdirSync('js').filter((f) => f.endsWith('.js'))) {
   const rel = `js/${file}`
   if (!referenced.has(rel) && file !== 'app.js') console.warn(`note: ${rel} not listed in SW SHELL`)
 }
+function walk(dir) {
+  const out = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`
+    if (entry.isDirectory()) out.push(...walk(rel))
+    else out.push(rel)
+  }
+  return out
+}
+for (const rel of walk('packs')) {
+  if (!referenced.has(rel)) { console.error(`pack file missing from SW SHELL: ${rel}`); bad = 1 }
+}
 if (bad) process.exit(1)
-console.log(`  checked ${entries.length} shell entries and ${(manifest.icons || []).length} icons`)
+console.log(`  checked ${entries.length} shell entries, ${(manifest.icons || []).length} icons and all pack files`)
 NODE
 then ok "SW shell and manifest entries exist"; else bad "SW/manifest inconsistency"; fi
 

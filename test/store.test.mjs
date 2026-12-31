@@ -165,6 +165,45 @@ test('export/import round-trips every subject and validates with error codes', (
   )
 })
 
+test('nested corruption and hostile best values are sanitised on load and import', () => {
+  const hostile = {
+    version: 2,
+    settings: { theme: 'nonsense', language: 'fr', pack: 'demo' },
+    packs: {
+      demo: {
+        runs: {
+          html: null,
+          css: { title: 'x', ids: ['q1'], finished: false, pos: 99, answers: { q1: 'bad' }, checked: { q1: 'yes' } },
+        },
+        best: { css: '<img src=x onerror=alert(1)>', html: 70, js: 150 },
+        seen: { 1: 'end', 2: 'bogus' },
+        q: { q1: { seen: 'x', right: 2, wrong: null, last: false }, q2: 'bad' },
+        lastPg: '3',
+      },
+    },
+  }
+  const store = createStore({ storage: memoryStorage({ [STORAGE_KEY]: JSON.stringify(hostile) }) })
+  assert.equal(store.state.settings.theme, 'gruvbox')
+  assert.equal(store.state.settings.language, 'ar')
+  assert.equal(store.pack.runs.html, undefined)
+  assert.equal(store.pack.runs.css.pos, 0, 'position clamped to valid range')
+  assert.deepEqual(store.pack.runs.css.orders, {})
+  assert.equal(store.pack.best.html, 70)
+  assert.equal(store.pack.best.css, undefined, 'string best value dropped')
+  assert.equal(store.pack.best.js, undefined, 'out-of-range best dropped')
+  assert.deepEqual(store.pack.seen, { 1: 'end' })
+  assert.deepEqual(store.pack.q.q1, { seen: 0, right: 2, wrong: 0, last: false })
+  assert.equal(store.pack.q.q2, undefined)
+  assert.equal(store.pack.lastPg, 0)
+
+  const viaImport = createStore({ storage: memoryStorage() })
+  viaImport.importData(JSON.stringify(hostile))
+  assert.equal(viaImport.pack.best.css, undefined)
+  assert.equal(viaImport.pack.runs.css.answers.q1, undefined)
+  viaImport.recordQuestion('q9', true, true)
+  assert.deepEqual(viaImport.pack.q.q9, { seen: 1, right: 1, wrong: 0, last: true })
+})
+
 test('importing a version 1 export migrates it under demo', () => {
   const store = createStore({ storage: memoryStorage() })
   store.importData(JSON.stringify({

@@ -47,33 +47,66 @@ async function fetchJson(url) {
   }
 }
 
-function assertPackShape(pack, questions, id) {
+export function assertPackShape(pack, questions, id) {
   const invalid = (message) => {
     throw codedError('invalid-pack', message, { pack: id })
   }
   if (!pack || typeof pack !== 'object') invalid('ملف الحزمة غير صالح.')
-  if (!Array.isArray(pack.topics) || !Array.isArray(pack.groups)) invalid('الحزمة تحتاج topics و groups.')
+  if (!['rtl', 'ltr'].includes(pack.dir)) invalid('pack.dir يجب أن يكون rtl أو ltr.')
+  if (!pack.title?.ar || typeof pack.title.ar !== 'string') invalid('الحزمة تحتاج عنوانًا عربيًا (title.ar).')
+  if (!Array.isArray(pack.topics) || !pack.topics.length || !Array.isArray(pack.groups) || !pack.groups.length) {
+    invalid('الحزمة تحتاج topics و groups غير فارغتين.')
+  }
   if (!Array.isArray(questions)) invalid('ملف الأسئلة يجب أن يكون مصفوفة.')
+  const groupIds = new Set()
+  for (const group of pack.groups) {
+    if (!group || typeof group.id !== 'string' || !group.id) invalid('مجموعة بلا id.')
+    if (groupIds.has(group.id)) invalid(`معرّف مجموعة مكرر: ${group.id}`)
+    groupIds.add(group.id)
+    if (typeof group.ar !== 'string' || !group.ar) invalid(`المجموعة ${group.id} تحتاج ar.`)
+  }
   const topicIds = new Set()
-  const pgs = new Set()
+  const pgs = new Map()
   for (const topic of pack.topics) {
-    if (!topic.id || topicIds.has(topic.id)) invalid(`معرّف موضوع مكرر أو مفقود: ${topic.id}`)
+    if (!topic || typeof topic.id !== 'string' || !topic.id) invalid('موضوع بلا id.')
+    if (topicIds.has(topic.id)) invalid(`معرّف موضوع مكرر أو مفقود: ${topic.id}`)
     topicIds.add(topic.id)
+    if (typeof topic.ar !== 'string' || !topic.ar) invalid(`الموضوع ${topic.id} يحتاج ar.`)
+    if (!groupIds.has(topic.group)) invalid(`الموضوع ${topic.id} يشير إلى مجموعة غير موجودة: ${topic.group}`)
     if (!Array.isArray(topic.pages) || !topic.pages.length) invalid(`الموضوع ${topic.id} بلا صفحات.`)
     for (const page of topic.pages) {
-      if (!Number.isInteger(page.pg) || pgs.has(page.pg)) invalid(`رقم صفحة مكرر أو غير صالح: ${page.pg}`)
-      pgs.add(page.pg)
-      if (!page.md) invalid(`الصفحة ${page.pg} بلا ملف markdown.`)
+      if (!Number.isInteger(page?.pg) || page.pg < 1 || pgs.has(page.pg)) invalid(`رقم صفحة مكرر أو غير صالح: ${page?.pg}`)
+      pgs.set(page.pg, topic.id)
+      if (!page.ar || typeof page.ar !== 'string') invalid(`الصفحة ${page.pg} تحتاج ar.`)
+      if (!page.md || typeof page.md !== 'string') invalid(`الصفحة ${page.pg} بلا ملف markdown.`)
     }
   }
+  const qids = new Set()
   for (const q of questions) {
-    if (!q.id || !topicIds.has(q.topic)) invalid(`سؤال بمعرّف/موضوع غير صالح: ${q.id}`)
+    if (!q || typeof q.id !== 'string' || !q.id) invalid('سؤال بلا id.')
+    if (qids.has(q.id)) invalid(`معرّف سؤال مكرر: ${q.id}`)
+    qids.add(q.id)
+    if (!topicIds.has(q.topic)) invalid(`سؤال بمعرّف/موضوع غير صالح: ${q.id}`)
     if (!pgs.has(q.pg)) invalid(`السؤال ${q.id} يشير إلى صفحة غير موجودة: ${q.pg}`)
+    if (pgs.get(q.pg) !== q.topic) invalid(`السؤال ${q.id} يشير إلى صفحة تابعة لموضوع آخر.`)
+    if (typeof q.prompt !== 'string' || !q.prompt.trim()) invalid(`السؤال ${q.id} بلا prompt.`)
     if (!['M', 'S', 'C'].includes(q.k)) invalid(`نوع سؤال غير معروف: ${q.k}`)
     if (q.k === 'C') {
       if (!Array.isArray(q.keys) || !q.keys.length) invalid(`السؤال ${q.id} يحتاج keys.`)
-    } else if (!Array.isArray(q.opts) || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.opts.length) {
-      invalid(`السؤال ${q.id} يحتاج خيارات وجوابًا صحيحًا.`)
+      if (typeof q.code !== 'string' || !q.code) invalid(`السؤال ${q.id} يحتاج code.`)
+      const gaps = (String(q.code || '').match(/«gap»/g) || []).length
+      if (gaps !== q.keys.length) invalid(`عدد الفراغات في السؤال ${q.id} لا يطابق keys.`)
+      q.keys.forEach((variants, index) => {
+        if (!Array.isArray(variants) || !variants.length) invalid(`السؤال ${q.id}: keys[${index}] فارغة.`)
+        if (variants.some((value) => typeof value !== 'string' || !value.trim())) invalid(`السؤال ${q.id}: keys[${index}] تحتوي قيمة فارغة.`)
+      })
+    } else {
+      if (!Array.isArray(q.opts) || q.opts.length < 2) invalid(`السؤال ${q.id} يحتاج خيارين على الأقل.`)
+      if (new Set(q.opts).size !== q.opts.length) invalid(`السؤال ${q.id} يحتوي خيارات مكررة.`)
+      if (q.opts.some((opt) => typeof opt !== 'string' || !opt.trim())) invalid(`السؤال ${q.id} يحتوي خيارًا فارغًا.`)
+      if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.opts.length) {
+        invalid(`السؤال ${q.id} يحتاج خيارات وجوابًا صحيحًا.`)
+      }
     }
   }
 }
@@ -182,7 +215,7 @@ export async function loadPack(id = paramsPackId() || DEFAULT_PACK) {
 
   return {
     ...pack,
-    id: pack.id || packId,
+    id: packId,
     dir: pack.dir === 'ltr' ? 'ltr' : 'rtl',
     root,
     questions,

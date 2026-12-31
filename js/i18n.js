@@ -494,7 +494,9 @@ export function alternate(obj, lang) {
 export function runTitle(pack, run, lang) {
   if (!run) return translate(lang, 'run.quiz')
   if (run.scope === 'topic') {
+    const packTopics = pack?.topics || []
     const topic = pack?.topicsById?.get(run.topicId)
+      || packTopics.find((entry) => entry.ar === run.title || entry.en === run.title)
     if (topic) return localized(topic, lang)
   }
   if (run.scope === 'exam') return translate(lang, 'run.exam')

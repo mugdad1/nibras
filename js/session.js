@@ -154,7 +154,10 @@ export function kindBreakdown(run, byId) {
 }
 
 export function wrongIds(run, byId) {
-  return run.ids.filter((qid) => !isCorrect(run, qid, byId.get(qid)))
+  return run.ids.filter((qid) => {
+    const question = byId.get(qid)
+    return question ? !isCorrect(run, qid, question) : false
+  })
 }
 
 export function recordRunResults(run, byId, record) {

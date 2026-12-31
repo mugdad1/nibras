@@ -115,6 +115,14 @@ test('scoreRun, kindBreakdown and wrongIds agree', () => {
   assert.deepEqual(wrongIds(run, byId), ['m1'])
 })
 
+test('wrongIds skips question IDs that no longer exist in the pack', () => {
+  const run = createRun({ title: 't', mode: 'practice', ids: ['m1', 'gone', 's1'], questions })
+  run.answers.m1 = 0
+  run.answers.s1 = 0
+  assert.deepEqual(wrongIds(run, byId), ['m1'])
+  assert.equal(scoreRun(run, byId).points, 1)
+})
+
 test('recordRunResults reports every question and unanswered counts as wrong', () => {
   const run = createRun({ title: 't', mode: 'exam', ids: ['m1', 's1'], questions })
   run.answers.m1 = 1

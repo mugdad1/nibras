@@ -95,7 +95,7 @@ function questionCard(pack, run, question, key, lang) {
       <span class="badge">${esc(kindLabel(lang, question.k))}</span>
       ${lessonPage ? btn(`go:read/${lessonPage.pg}`, t(lang, 'quiz.summaryBadge', { pg: lessonPage.pg }), 'slim quiet', 'book') : ''}
     </div>
-    <h2 class="qprompt" dir="auto">${esc(question.prompt)}</h2>
+    <h2 class="qprompt" dir="auto" tabindex="-1">${esc(question.prompt)}</h2>
     ${question.code && question.k !== 'C' ? `<pre class="codebox" dir="ltr"><code>${esc(question.code)}</code></pre>` : ''}
     ${body}
     ${practiceCheck}

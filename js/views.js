@@ -86,12 +86,13 @@ function topicListHtml(pack, store, ui, lang) {
       const name = localized(topic, lang) || topic.id
       const alt = alternateText(topic, lang)
       const altHtml = alt ? ` <bdi class="muted" dir="auto">· ${esc(alt)}</bdi>` : ''
+      const score = best === undefined ? '' : esc(String(best))
       return `<article class="unit">
         <span class="token ${groupClass(group)}"><b>${esc(group.code || group.id)}</b>${esc(topic.num)}</span>
         <div class="fill">
           <h3 dir="auto">${esc(name)}</h3>
           <small>${esc(questionCount(lang, count))}${altHtml}</small>
-          ${best !== undefined ? `<span class="pass">${t(lang, 'home.bestScore', { score: best })}</span>` : ''}
+          ${best !== undefined ? `<span class="pass">${t(lang, 'home.bestScore', { score })}</span>` : ''}
         </div>
         <div class="actions">
           ${btn(`go:read/${page.pg}`, t(lang, 'common.summary'), '', 'book')}
@@ -119,7 +120,7 @@ export function homeView(pack, store, ui) {
   const lastPage = pack.pagesByPg.get(state.lastPg)
   const filters = [['all', t(lang, 'common.all')], ...pack.groups.map((group) => [group.id, localized(group, lang) || group.id])]
   const packTitle = localized(pack.title, lang) || pack.id
-  const packAlt = alternateText(pack, lang)
+  const packAlt = alternateText(pack.title, lang)
 
   return `<div class="welcome">
       <h1 dir="auto">${esc(packTitle)}</h1>
@@ -318,7 +319,7 @@ export function settingsView(pack, store, catalog = null) {
   const runs = Object.keys(active.runs).length
   const seen = Object.keys(active.seen).length
   const tracked = Object.keys(active.q).length
-  const best = Object.keys(active.best).length
+  const best = pack.topics.filter((topic) => active.best[topic.id] !== undefined).length
   const subjects = catalog?.packs || []
   const subjectList = subjects.length > 1
     ? `<div><h3>${t(lang, 'settings.subjects')}</h3><div class="options">${subjects.map((info) => `<button type="button" class="btn theme-option ${info.id === pack.id ? 'selected' : ''}" data-a="pack:${esc(info.id)}" aria-pressed="${info.id === pack.id}"><span><b dir="auto">${esc(localized(info.title, lang) || info.id)}</b><small dir="ltr">${esc(info.id)}</small></span></button>`).join('')}</div></div>`

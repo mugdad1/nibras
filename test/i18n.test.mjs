@@ -63,6 +63,11 @@ test('runTitle localizes built-in run scopes and topic names', () => {
   assert.equal(runTitle(pack, null, 'en'), 'Quiz')
 })
 
+test('runTitle falls back to matching a legacy topic run title', () => {
+  const pack = { topics: [{ id: 'html', ar: 'أساسيات HTML', en: 'HTML Essentials' }], topicsById: new Map() }
+  assert.equal(runTitle(pack, { scope: 'topic', title: 'أساسيات HTML' }, 'en'), 'HTML Essentials')
+})
+
 test('questionCount handles Arabic and English plural forms', () => {
   assert.equal(questionCount('en', 1), '1 question')
   assert.equal(questionCount('en', 10), '10 questions')

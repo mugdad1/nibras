@@ -36,14 +36,94 @@ function isObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function normalizePackState(input) {
+function finiteCount(value) {
+  return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0
+}
+
+function normalizeRun(run) {
+  if (!isObject(run)) return null
+  const ids = Array.isArray(run.ids) ? run.ids.filter((id) => typeof id === 'string' && id) : []
+  const answers = {}
+  if (isObject(run.answers)) {
+    for (const [qid, value] of Object.entries(run.answers)) {
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        answers[qid] = value
+      } else if (Array.isArray(value)) {
+        answers[qid] = value.map((part) => (typeof part === 'string' ? part : ''))
+      }
+    }
+  }
+  const orders = {}
+  if (isObject(run.orders)) {
+    for (const [qid, order] of Object.entries(run.orders)) {
+      if (Array.isArray(order) && order.every((value) => Number.isInteger(value) && value >= 0)) {
+        orders[qid] = [...order]
+      }
+    }
+  }
+  const checked = {}
+  if (isObject(run.checked)) {
+    for (const [qid, value] of Object.entries(run.checked)) {
+      if (value === true) checked[qid] = true
+    }
+  }
+  const rawPos = Number.isInteger(run.pos) ? run.pos : 0
   return {
-    runs: isObject(input?.runs) ? input.runs : {},
+    title: typeof run.title === 'string' ? run.title : '',
+    mode: run.mode === 'exam' ? 'exam' : 'practice',
+    ids,
+    answers,
+    orders,
+    checked,
+    pos: Math.max(0, Math.min(rawPos, Math.max(ids.length - 1, 0))),
+    finished: run.finished === true,
+    ...(typeof run.scope === 'string' ? { scope: run.scope } : {}),
+    ...(typeof run.topicId === 'string' ? { topicId: run.topicId } : {}),
+    ...(typeof run.sourceKey === 'string' ? { sourceKey: run.sourceKey } : {}),
+    ...(Number.isFinite(run.started) ? { started: run.started } : {}),
+  }
+}
+
+function normalizePackState(input) {
+  const runs = {}
+  if (isObject(input?.runs)) {
+    for (const [key, run] of Object.entries(input.runs)) {
+      if (typeof key !== 'string' || !key) continue
+      const clean = normalizeRun(run)
+      if (clean) runs[key] = clean
+    }
+  }
+  const best = {}
+  if (isObject(input?.best)) {
+    for (const [key, value] of Object.entries(input.best)) {
+      if (Number.isFinite(value) && value >= 0 && value <= 100) best[key] = value
+    }
+  }
+  const seen = {}
+  if (isObject(input?.seen)) {
+    for (const [key, value] of Object.entries(input.seen)) {
+      if (value === 'end') seen[key] = 'end'
+    }
+  }
+  const q = {}
+  if (isObject(input?.q)) {
+    for (const [qid, stats] of Object.entries(input.q)) {
+      if (!isObject(stats)) continue
+      q[qid] = {
+        seen: finiteCount(stats.seen),
+        right: finiteCount(stats.right),
+        wrong: finiteCount(stats.wrong),
+        last: typeof stats.last === 'boolean' ? stats.last : null,
+      }
+    }
+  }
+  return {
+    runs,
     last: typeof input?.last === 'string' ? input.last : '',
-    best: isObject(input?.best) ? input.best : {},
-    seen: isObject(input?.seen) ? input.seen : {},
-    q: isObject(input?.q) ? input.q : {},
-    lastPg: Number.isFinite(input?.lastPg) ? input.lastPg : 0,
+    best,
+    seen,
+    q,
+    lastPg: Number.isInteger(input?.lastPg) && input.lastPg >= 0 ? input.lastPg : 0,
   }
 }
 
@@ -204,6 +284,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
     },
 
     setBest(topicId, score) {
+      if (!Number.isFinite(score)) return false
       const pack = activePack()
       const previous = pack.best[topicId]
       if (previous === undefined || score > previous) {
@@ -216,11 +297,11 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, def
 
     recordQuestion(qid, ok, answered = true) {
       const pack = activePack()
-      const previous = pack.q[qid] || { seen: 0, right: 0, wrong: 0, last: null }
+      const previous = isObject(pack.q[qid]) ? pack.q[qid] : {}
       const next = {
-        seen: previous.seen + 1,
-        right: previous.right + (ok ? 1 : 0),
-        wrong: previous.wrong + (answered && !ok ? 1 : 0),
+        seen: finiteCount(previous.seen) + 1,
+        right: finiteCount(previous.right) + (ok ? 1 : 0),
+        wrong: finiteCount(previous.wrong) + (answered && !ok ? 1 : 0),
         last: answered ? !!ok : false,
       }
       pack.q[qid] = next

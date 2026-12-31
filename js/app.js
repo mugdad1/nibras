@@ -52,6 +52,7 @@ let confirmAction = null
 let seenObserver = null
 let toastTimer = null
 let switchingPack = false
+let lastRouteView = ''
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const langOf = () => store.state.settings.language
@@ -73,7 +74,12 @@ function navigate(hash) {
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '')
   const [route, ...rest] = raw.split('/')
-  const param = decodeURIComponent(rest.join('/') || '')
+  let param = rest.join('/')
+  try {
+    param = decodeURIComponent(param)
+  } catch {
+    // Keep the raw segment when percent-encoding is malformed.
+  }
   return { route: route || 'home', param }
 }
 
@@ -88,10 +94,19 @@ function resetUiState() {
 
 // ─── Run construction ────────────────────────────────────────────────────────
 
-function startRun(key, { silent = false } = {}) {
+function startRun(key, { silent = false, force = false } = {}) {
   if (!pack) return
   const lang = langOf()
   const state = store.pack
+  if (!force && key !== 'custom') {
+    const existing = state.runs[key]
+    if (existing && !existing.finished) {
+      state.last = key
+      store.save()
+      if (!silent) navigate(`#/quiz/${key}`)
+      return
+    }
+  }
   let run
   if (key === 'exam') {
     const ids = finalIds(pack)
@@ -136,6 +151,7 @@ function startWrongRun(fromKey) {
     questions: pack.questions,
   })
   run.scope = 'wrong'
+  run.sourceKey = fromKey === 'wrong' ? (source.sourceKey || fromKey) : fromKey
   run.started = Date.now()
   state.runs.wrong = run
   state.last = 'wrong'
@@ -195,22 +211,25 @@ function observeReaderEnd(pg) {
     seenObserver = null
   }
   const sentinel = $('[data-step]')
-  if (!sentinel || !('IntersectionObserver' in window)) {
-    store.markSeen(pg)
-    return
-  }
   const page = pack.pagesByPg.get(pg)
   const topic = page ? pack.topicsById.get(page.topicId) : null
-  const isLast = topic && topic.pages[topic.pages.length - 1]?.pg === pg
-  seenObserver = new IntersectionObserver((entries) => {
-    if (!entries.some((entry) => entry.isIntersecting)) return
-    seenObserver.disconnect()
-    seenObserver = null
+  const isLast = !!topic && topic.pages[topic.pages.length - 1]?.pg === pg
+  const markAndRefresh = () => {
     store.markSeen(pg)
     if (isLast) {
       const host = $('#chapterEnd')
       if (host) host.innerHTML = readerEndControl(pack, store, pg)
     }
+  }
+  if (!sentinel || !('IntersectionObserver' in window)) {
+    markAndRefresh()
+    return
+  }
+  seenObserver = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return
+    seenObserver.disconnect()
+    seenObserver = null
+    markAndRefresh()
   }, { rootMargin: '0px 0px -8% 0px', threshold: 0.2 })
   seenObserver.observe(sentinel)
 }
@@ -251,6 +270,7 @@ async function switchPack(id) {
     resetUiState()
     syncUrlPack(pack.id)
     navigate('#/home')
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
   } catch {
     toast(t(langOf(), 'app.toastPackFailed'))
     render()
@@ -265,7 +285,7 @@ async function switchPack(id) {
 
 function currentHeader(active) {
   const state = store.pack
-  const pending = Object.keys(state.runs).filter((key) => !state.runs[key].finished).length
+  const pending = Object.values(state.runs).filter((run) => run && !run.finished).length
   return headerView({
     active,
     theme: store.state.settings.theme,
@@ -285,6 +305,7 @@ function render() {
   const lang = langOf()
   const { route, param } = parseRoute()
   const main = $('#main')
+  const routeView = `${route}/${param}`
 
   if (route !== 'read' && ui.origin) ui.origin = ''
   currentKey = route === 'quiz' ? param : route
@@ -341,6 +362,11 @@ function render() {
     }
   }
   document.title = pageTitle(route, param)
+  if (lastRouteView && routeView !== lastRouteView) {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    main.focus({ preventScroll: true })
+  }
+  lastRouteView = routeView
 }
 
 function pageTitle(route, param) {
@@ -445,9 +471,12 @@ function handleAction(action) {
       text: t(lang, 'dialog.restart.text'),
       okLabel: t(lang, 'dialog.restart.ok'),
     }, () => {
-      if (key === 'custom') startRun('custom')
-      else if (key === 'wrong') navigate('#/train')
-      else startRun(key)
+      if (key === 'custom') startRun('custom', { force: true })
+      else if (key === 'wrong') {
+        const sourceKey = store.pack.runs.wrong?.sourceKey
+        if (sourceKey && store.pack.runs[sourceKey]) startWrongRun(sourceKey)
+        else navigate('#/train')
+      } else startRun(key, { force: true })
     })
     return
   }
@@ -458,6 +487,8 @@ function handleAction(action) {
     run.pos = Number(action.slice(5))
     store.save()
     render()
+    const heading = $('.qprompt')
+    if (heading) heading.focus({ preventScroll: true })
     return
   }
 
@@ -493,6 +524,8 @@ function handleAction(action) {
     run.pos = nextPos
     store.save()
     render()
+    const heading = $('.qprompt')
+    if (heading) heading.focus({ preventScroll: true })
     window.scrollTo({ top: 0, behavior: 'smooth' })
     return
   }
@@ -622,6 +655,11 @@ function closeDialog() {
 // ─── Events ──────────────────────────────────────────────────────────────────
 
 document.addEventListener('click', (event) => {
+  if (event.target.closest('#skipLink')) {
+    event.preventDefault()
+    $('#main')?.focus()
+    return
+  }
   const target = event.target.closest('[data-a]')
   if (!target) return
   if (target.disabled) return
@@ -657,15 +695,16 @@ $('#importFile')?.addEventListener('change', async (event) => {
     applyLanguage(store.state.settings.language)
     syncChromeLanguage(store.state.settings.language)
     const storedPack = store.state.settings.pack
-    const target = catalog.packs.some((entry) => entry.id === storedPack) ? storedPack : (catalog.default || DEFAULT_PACK)
-    if (!pack || target !== pack.id) {
+    if (storedPack !== pack?.id) {
+      let nextPack = null
       try {
-        pack = await loadPack(target)
-        ensureCatalogEntry(pack)
-        store.setActivePack(pack.id)
+        nextPack = await loadPack(storedPack)
       } catch {
-        store.setActivePack(pack.id)
+        nextPack = null
       }
+      pack = nextPack || pack
+      if (nextPack) ensureCatalogEntry(nextPack)
+      store.setActivePack(pack.id)
       resetUiState()
     }
     toast(t(langOf(), 'app.toastImported'))
